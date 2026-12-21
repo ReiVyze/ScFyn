@@ -88,12 +88,11 @@ npm run lint
 | `npm run lint` | `tsc --noEmit` | Run TypeScript type checks |
 | `npm run clean` | `rm -rf dist server.js` | Remove build artifacts |
 
-## Demo Accounts
+## Recruiter Workflow
 
-The seeded dataset includes sample company workspaces and an administrator account:
-
-- **System Administrator**: `admin` / `admin123` (can switch across all company workspaces)
-- **Company Recruiters**: `<companyId>` (e.g., `deloitte`, `jpmorgan`, `virtusa`, `tcs`, `infosys`, `accenture`, `microsoft`, `google`) with password `<companyId>123` (or `demo123`)
+1. **Manage Companies**: Add or switch between companies from the top bar or **Settings**.
+2. **Configure Department Roles**: In **Jobs**, pick a department preset (Software Engineering, Human Resources, Data & Analytics, Finance & Accounting, Marketing & Growth, Product & Operations) or create a custom department with required and preferred skills.
+3. **Upload Resumes**: In **Upload Resumes**, drop `.pdf`, `.docx`, `.txt`, or `.zip` resume files for a target company and department role. ScFyn automatically detects domain mismatches (e.g., an HR resume evaluated against a Software Developer role) and ranks candidates with explainable score breakdowns.
 
 ## Project Structure
 
