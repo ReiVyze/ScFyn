@@ -3,9 +3,8 @@ import mammoth from 'mammoth';
 import JSZip from 'jszip';
 import * as pdfParseModule from 'pdf-parse';
 const pdfParse: any = (pdfParseModule as any).default || pdfParseModule;
-import { Candidate, CandidateStatus, JobProfile, ScoreBreakdown } from '../src/types/index.ts';
+import type { Candidate, CandidateStatus, JobProfile } from '../src/types/index.ts';
 
-// Gemini client initialization
 const apiKey = process.env.GEMINI_API_KEY || '';
 const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
 
@@ -23,7 +22,6 @@ export async function extractTextFromFile(file: { originalname: string; mimetype
   const ext = file.originalname.split('.').pop()?.toLowerCase() || '';
   const files: ExtractedFile[] = [];
 
-  // Check if it's a ZIP archive
   if (ext === 'zip' || file.mimetype === 'application/zip' || file.mimetype === 'application/x-zip-compressed') {
     try {
       const zip = await JSZip.loadAsync(file.buffer);
@@ -67,7 +65,6 @@ export async function extractTextFromFile(file: { originalname: string; mimetype
     }
   }
 
-  // Handle individual single file
   let text = '';
   if (ext === 'txt' || file.mimetype.includes('text/plain')) {
     text = file.buffer.toString('utf-8');
@@ -85,7 +82,6 @@ export async function extractTextFromFile(file: { originalname: string; mimetype
       text = pdfData.text;
     } catch (err) {
       console.error('pdf-parse error:', err);
-      // Fallback: simple text extraction regex from stream
       text = file.buffer.toString('latin1').replace(/[^\x20-\x7E\n]/g, ' ');
     }
   } else {
@@ -102,60 +98,287 @@ export async function extractTextFromFile(file: { originalname: string; mimetype
   return files;
 }
 
-/**
- * Standardize skill aliases for robust NLP matching
- */
-function normalizeSkill(s: string): string {
-  const lower = s.toLowerCase().trim();
-  if (lower === 'dsa' || lower === 'data structures & algorithms' || lower === 'data structures') return 'dsa';
-  if (lower === 'oop' || lower === 'object oriented programming' || lower === 'object-oriented programming') return 'oop';
-  if (lower === 'js' || lower === 'javascript') return 'javascript';
-  if (lower === 'ts' || lower === 'typescript') return 'typescript';
-  if (lower === 'py' || lower === 'python') return 'python';
-  if (lower === 'postgres' || lower === 'postgresql') return 'postgresql';
-  if (lower === 'spring boot' || lower === 'springboot') return 'spring boot';
-  if (lower === 'rest' || lower === 'rest apis' || lower === 'restful apis') return 'rest apis';
-  if (lower === 'k8s' || lower === 'kubernetes') return 'kubernetes';
-  if (lower === 'ml' || lower === 'machine learning') return 'machine learning';
-  if (lower === 'aws' || lower === 'amazon web services') return 'aws';
-  return lower;
-}
+// -------------------------------------------------------------
+// MULTI-DEPARTMENT SKILL SYNONYM & DOMAIN TAXONOMY
+// -------------------------------------------------------------
+
+const SKILL_ALIASES: Record<string, string[]> = {
+  // Tech / Engineering
+  'data structures & algorithms (dsa)': ['dsa', 'data structures', 'algorithms', 'data structures and algorithms', 'problem solving'],
+  'dsa': ['dsa', 'data structures', 'algorithms', 'data structures and algorithms'],
+  'object-oriented programming (oop)': ['oop', 'object oriented', 'object-oriented', 'encapsulation', 'polymorphism'],
+  'oop': ['oop', 'object oriented', 'object-oriented'],
+  'javascript': ['javascript', 'js', 'ecmascript', 'es6'],
+  'typescript': ['typescript', 'ts'],
+  'python': ['python', 'py'],
+  'postgresql': ['postgresql', 'postgres', 'psql'],
+  'sql': ['sql', 'mysql', 'postgresql', 'postgres', 'oracle', 'sqlite', 'rdbms', 'tsql', 'pl/sql'],
+  'spring boot': ['spring boot', 'springboot', 'spring framework', 'spring mvc'],
+  'rest apis': ['rest', 'rest api', 'rest apis', 'restful', 'restful apis'],
+  'kubernetes': ['kubernetes', 'k8s'],
+  'docker': ['docker', 'containerization', 'containers'],
+  'aws': ['aws', 'amazon web services', 'ec2', 's3', 'lambda'],
+  'microsoft azure': ['azure', 'microsoft azure'],
+  'google cloud (gcp)': ['gcp', 'google cloud', 'google cloud platform'],
+  'node.js': ['node.js', 'nodejs', 'node js'],
+  'react': ['react', 'reactjs', 'react.js'],
+  'next.js': ['next.js', 'nextjs'],
+  'ci/cd pipelines': ['ci/cd', 'cicd', 'continuous integration', 'continuous deployment', 'github actions', 'jenkins'],
+  'git': ['git', 'github', 'gitlab', 'bitbucket', 'version control'],
+  'c++': ['c++', 'cpp'],
+  'c#': ['c#', 'csharp'],
+  '.net core': ['.net', '.net core', 'dotnet', 'asp.net'],
+  'apache kafka': ['kafka', 'apache kafka'],
+  'multithreading & concurrency': ['multithreading', 'concurrency', 'async', 'parallel processing'],
+
+  // Data & AI
+  'machine learning': ['machine learning', 'ml', 'supervised learning', 'unsupervised learning'],
+  'deep learning': ['deep learning', 'neural networks', 'cnn', 'rnn', 'transformers'],
+  'natural language processing (nlp)': ['nlp', 'natural language processing', 'text mining'],
+  'large language models (llms)': ['llm', 'llms', 'large language models', 'gpt', 'gemini', 'rag'],
+  'power bi': ['power bi', 'powerbi'],
+  'etl pipelines': ['etl', 'elt', 'data pipeline', 'data pipelines'],
+
+  // Human Resources
+  'talent acquisition': ['talent acquisition', 'recruiting', 'recruitment', 'sourcing', 'headhunting', 'end-to-end recruiting'],
+  'full-cycle recruiting': ['full-cycle recruiting', 'full cycle recruiting', 'end-to-end recruiting', 'recruitment lifecycle'],
+  'hris': ['hris', 'human resource information system', 'workday', 'bamboohr', 'adp', 'sap successfactors', 'darwinbox'],
+  'applicant tracking systems (ats)': ['ats', 'applicant tracking', 'greenhouse', 'lever', 'icims', 'taleo'],
+  'employee relations': ['employee relations', 'grievance', 'conflict resolution', 'employee engagement', 'retention'],
+  'onboarding': ['onboarding', 'induction', 'new hire orientation', 'offboarding'],
+  'performance management': ['performance management', 'appraisal', 'performance review', 'kpi', 'okr'],
+  'compensation & benefits': ['compensation', 'benefits', 'comp & ben', 'payroll', 'salary benchmarking'],
+  'labor law compliance': ['labor law', 'labour law', 'employment law', 'hr compliance', 'eeoc', 'fmla', 'posh'],
+  'shrm-cp': ['shrm', 'shrm-cp', 'shrm-scp'],
+  'learning & development': ['learning & development', 'l&d', 'training and development', 'employee training'],
+  'diversity & inclusion': ['diversity', 'dei', 'd&i', 'inclusion', 'belonging'],
+
+  // Finance & Accounting
+  'fp&a': ['fp&a', 'financial planning', 'financial planning and analysis', 'budgeting', 'forecasting'],
+  'financial modeling': ['financial modeling', 'financial models', 'dcf', 'valuation'],
+  'gaap': ['gaap', 'us gaap', 'generally accepted accounting principles'],
+  'ifrs': ['ifrs', 'international financial reporting standards'],
+  'auditing': ['audit', 'auditing', 'internal audit', 'external audit', 'sox'],
+  'budgeting & forecasting': ['budgeting', 'forecasting', 'variance analysis', 'p&l'],
+
+  // Marketing & Growth
+  'seo / sem': ['seo', 'sem', 'search engine optimization', 'search engine marketing'],
+  'google analytics': ['google analytics', 'ga4', 'web analytics'],
+  'paid media (ppc)': ['ppc', 'paid media', 'google ads', 'meta ads', 'paid search', 'paid social'],
+  'crm': ['crm', 'salesforce', 'hubspot', 'zoho crm'],
+  'content strategy': ['content strategy', 'content marketing', 'editorial'],
+
+  // Product & Operations
+  'agile / scrum': ['agile', 'scrum', 'kanban', 'sprint planning'],
+  'product management': ['product management', 'product manager', 'product roadmap', 'prd'],
+  'roadmapping': ['roadmap', 'roadmapping', 'product strategy'],
+  'stakeholder management': ['stakeholder management', 'cross-functional', 'executive communication'],
+  'okrs': ['okr', 'okrs', 'kpis']
+};
 
 function containsSkill(text: string, skill: string): boolean {
-  const normTarget = normalizeSkill(skill);
+  const lowerSkill = skill.toLowerCase().trim();
   const normText = text.toLowerCase();
 
-  if (normTarget === 'dsa') {
-    return /\b(dsa|data structures|algorithms|problem solving)\b/i.test(normText);
-  }
-  if (normTarget === 'oop') {
-    return /\b(oop|object.?oriented|encapsulation|polymorphism)\b/i.test(normText);
-  }
-  if (normTarget === 'git') {
-    return /\b(git|github|gitlab|version control)\b/i.test(normText);
-  }
-  if (normTarget === 'sql') {
-    return /\b(sql|mysql|postgresql|oracle|sqlite|rdbms|queries)\b/i.test(normText);
-  }
-  if (normTarget === 'java') {
-    // Avoid matching javascript as java
-    return /(?:^|[\s,;.(])java(?:\s+(?:8|11|17|21|ee|se|core|spring))?(?:[\s,;.)]|$)/i.test(normText) && !/\bjavascript\b/i.test(normText);
-  }
-  if (normTarget === 'c++') {
-    return /\b(c\+\+|cpp)\b/i.test(normText);
-  }
-  if (normTarget === 'c#') {
-    return /\b(c#|csharp|\.net)\b/i.test(normText);
+  // Special handling for Java vs JavaScript
+  if (lowerSkill === 'java') {
+    const hasJava = /(?:^|[\s,;.(/])java(?:\s+(?:8|11|17|21|ee|se|core|spring))?(?:[\s,;.)/]|$)/i.test(normText);
+    return hasJava;
   }
 
-  // General escape for regex
-  const escaped = normTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const reg = new RegExp(`\\b${escaped}\\b`, 'i');
-  return reg.test(normText);
+  const aliases = SKILL_ALIASES[lowerSkill] || [lowerSkill];
+  return aliases.some(alias => {
+    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // Allow punctuation boundaries for terms like c++, c#, .net
+    if (/[+#.]/.test(alias)) {
+      const reg = new RegExp(`(?:^|[\\s,;.(/])${escaped}(?:[\\s,;.)/]|$)`, 'i');
+      return reg.test(normText);
+    }
+    const reg = new RegExp(`\\b${escaped}\\b`, 'i');
+    return reg.test(normText);
+  });
+}
+
+type DomainType =
+  | 'Software Engineering'
+  | 'Human Resources'
+  | 'Data & Analytics'
+  | 'Finance & Accounting'
+  | 'Marketing & Growth'
+  | 'Product & Operations'
+  | 'General';
+
+const DOMAIN_SIGNALS: Record<Exclude<DomainType, 'General'>, string[]> = {
+  'Software Engineering': [
+    'software engineer', 'software developer', 'full stack', 'backend', 'frontend',
+    'java', 'python', 'typescript', 'javascript', 'react', 'node.js', 'spring boot',
+    'c++', 'c#', '.net', 'microservices', 'docker', 'kubernetes', 'git', 'rest api',
+    'data structures', 'algorithms', 'devops', 'ci/cd', 'b.tech', 'computer science'
+  ],
+  'Human Resources': [
+    'human resources', 'hr ', 'hris', 'talent acquisition', 'recruiter', 'recruiting',
+    'employee relations', 'onboarding', 'offboarding', 'payroll', 'workday', 'bamboohr',
+    'shrm', 'phr', 'compensation', 'benefits', 'labor law', 'employment law',
+    'performance management', 'applicant tracking', 'ats', 'people operations', 'hr generalist'
+  ],
+  'Data & Analytics': [
+    'data analyst', 'data scientist', 'machine learning', 'deep learning', 'pytorch',
+    'tensorflow', 'power bi', 'tableau', 'pandas', 'numpy', 'scikit-learn',
+    'statistics', 'etl', 'data modeling', 'snowflake', 'nlp', 'llm'
+  ],
+  'Finance & Accounting': [
+    'financial analyst', 'accountant', 'accounting', 'gaap', 'ifrs', 'fp&a',
+    'financial modeling', 'auditing', 'audit', 'balance sheet', 'income statement',
+    'cpa', 'cfa', 'chartered accountant', 'quickbooks', 'sap fico', 'tax compliance',
+    'accounts payable', 'variance analysis'
+  ],
+  'Marketing & Growth': [
+    'marketing', 'seo', 'sem', 'ppc', 'google analytics', 'ga4', 'hubspot',
+    'brand management', 'copywriting', 'social media', 'content strategy',
+    'lead generation', 'campaign management', 'email marketing', 'digital marketing'
+  ],
+  'Product & Operations': [
+    'product manager', 'product management', 'product owner', 'roadmap', 'okr',
+    'supply chain', 'operations manager', 'lean six sigma', 'vendor management',
+    'procurement', 'logistics'
+  ]
+};
+
+function detectJobDomain(job: JobProfile): DomainType {
+  const combined = `${job.department} ${job.title} ${job.requiredSkills.join(' ')}`.toLowerCase();
+  if (/human resource|\bhr\b|talent acquisition|recruiting|people ops/.test(combined)) return 'Human Resources';
+  if (/finance|accounting|fp&a|audit|cpa|cfa|tax/.test(combined)) return 'Finance & Accounting';
+  if (/marketing|growth|seo|brand|copywriting|social media/.test(combined)) return 'Marketing & Growth';
+  if (/data scientist|data analyst|analytics|machine learning|\bai\b|\bml\b/.test(combined)) return 'Data & Analytics';
+  if (/product manager|operations|supply chain|logistics/.test(combined)) return 'Product & Operations';
+  if (/software|developer|engineer|devops|frontend|backend|full stack|sde/.test(combined)) return 'Software Engineering';
+  return 'General';
+}
+
+function detectResumeDomain(text: string): { domain: DomainType; scores: Record<string, number> } {
+  const lower = text.toLowerCase();
+  const scores: Record<string, number> = {};
+  let bestDomain: DomainType = 'General';
+  let bestScore = 0;
+
+  for (const [domain, signals] of Object.entries(DOMAIN_SIGNALS)) {
+    let hits = 0;
+    for (const sig of signals) {
+      if (lower.includes(sig)) hits++;
+    }
+    scores[domain] = hits;
+    if (hits > bestScore) {
+      bestScore = hits;
+      bestDomain = domain as DomainType;
+    }
+  }
+
+  if (bestScore < 2) {
+    return { domain: 'General', scores };
+  }
+  return { domain: bestDomain, scores };
+}
+
+function extractExperienceYears(text: string): number {
+  const explicitMatches = [...text.matchAll(/(\d+(?:\.\d+)?)\s*(?:\+)?\s*(?:years?|yrs?)\s*(?:of\s+)?(?:experience|exp)?/gi)];
+  if (explicitMatches.length > 0) {
+    const nums = explicitMatches.map(m => parseFloat(m[1])).filter(n => n > 0 && n <= 40);
+    if (nums.length > 0) return Math.max(...nums);
+  }
+
+  // Try extracting year ranges like 2020 - 2024 or 2021 - Present
+  const currentYear = new Date().getFullYear();
+  const rangeMatches = [...text.matchAll(/\b(20\d{2}|199\d)\s*[-–—to]+\s*(20\d{2}|present|current|now)\b/gi)];
+  if (rangeMatches.length > 0) {
+    let total = 0;
+    for (const m of rangeMatches) {
+      const start = parseInt(m[1], 10);
+      const end = /present|current|now/i.test(m[2]) ? currentYear : parseInt(m[2], 10);
+      if (end >= start && end - start <= 25) {
+        total += Math.max(0.5, end - start);
+      }
+    }
+    if (total > 0) return Math.min(30, Math.round(total * 10) / 10);
+  }
+
+  if (/\b(senior|lead|principal|director|manager|head of)\b/i.test(text)) return 4.0;
+  if (/\b(intern|internship|fresher|graduate)\b/i.test(text)) return 0.5;
+  return 1.0;
+}
+
+function evaluateEducation(text: string, job: JobProfile, jobDomain: DomainType): {
+  degree: string;
+  field: string;
+  meetsRequirement: boolean;
+} {
+  const lower = text.toLowerCase();
+
+  const hasMBA = /\b(mba|master of business administration)\b/i.test(lower);
+  const hasTechDegree = /\b(b\.?tech|b\.?e\.?|m\.?tech|mca|bca|b\.?s\.?\s*(?:in\s*)?(?:computer|cs|it|software)|computer science|information technology|software engineering)\b/i.test(lower);
+  const hasHRDegree = /\b(human resources|hrm|industrial relations|psychology|organizational behavior|mba.*hr|hr.*mba)\b/i.test(lower);
+  const hasFinanceDegree = /\b(b\.?com|m\.?com|finance|accounting|chartered accountant|cpa|cfa|economics)\b/i.test(lower);
+  const hasMarketingDegree = /\b(marketing|communications|advertising|mass media|journalism|bba)\b/i.test(lower);
+  const hasMasters = /\b(m\.?s\.?|master|m\.?tech|mba|mca|m\.?com|m\.?a\.?)\b/i.test(lower);
+  const hasBachelors = /\b(b\.?tech|b\.?e\.?|b\.?s\.?|b\.?a\.?|b\.?com|bba|bca|bachelor)\b/i.test(lower);
+  const hasDiploma = /\b(diploma|associate degree|certificate)\b/i.test(lower);
+
+  let degree = 'Undergraduate Degree';
+  if (hasMBA) degree = 'Master of Business Administration (MBA)';
+  else if (hasMasters) degree = 'Master’s Degree';
+  else if (hasTechDegree) degree = 'Bachelor of Technology / Computer Science';
+  else if (hasBachelors) degree = 'Bachelor’s Degree';
+  else if (hasDiploma) degree = 'Diploma / Certificate';
+
+  let field = 'General Studies';
+  if (hasTechDegree) field = 'Computer Science & Engineering';
+  else if (hasHRDegree) field = 'Human Resources & Organizational Management';
+  else if (hasFinanceDegree) field = 'Finance & Accounting';
+  else if (hasMarketingDegree) field = 'Marketing & Communications';
+  else if (hasMBA) field = 'Business Administration';
+
+  let meetsRequirement = hasBachelors || hasMasters;
+  if (jobDomain === 'Software Engineering' || jobDomain === 'Data & Analytics') {
+    meetsRequirement = hasTechDegree || (hasMasters && /data|math|stat|physics|engineering/i.test(lower));
+  } else if (jobDomain === 'Human Resources') {
+    meetsRequirement = hasHRDegree || hasMBA || hasBachelors;
+  } else if (jobDomain === 'Finance & Accounting') {
+    meetsRequirement = hasFinanceDegree || hasMBA;
+  } else if (jobDomain === 'Marketing & Growth') {
+    meetsRequirement = hasMarketingDegree || hasMBA || hasBachelors;
+  }
+
+  // If job explicitly doesn't require a specific degree
+  if (!job.education || job.education.trim() === '') {
+    meetsRequirement = true;
+  }
+
+  return { degree, field, meetsRequirement };
+}
+
+function detectCandidateRoleTitle(text: string, detectedDomain: DomainType, experienceYears: number): string {
+  const rolePatterns = [
+    /\b(Senior\s+Software\s+Engineer|Software\s+Engineer|Software\s+Developer|Full\s*Stack\s+Developer|Backend\s+Developer|Frontend\s+Developer|DevOps\s+Engineer)\b/i,
+    /\b(HR\s+Manager|HR\s+Generalist|HR\s+Business\s+Partner|Talent\s+Acquisition\s+Specialist|Technical\s+Recruiter|Human\s+Resources\s+Specialist)\b/i,
+    /\b(Data\s+Analyst|Data\s+Scientist|ML\s+Engineer|AI\s+Engineer|Business\s+Analyst)\b/i,
+    /\b(Financial\s+Analyst|Senior\s+Accountant|Chartered\s+Accountant|FP&A\s+Analyst|Finance\s+Manager)\b/i,
+    /\b(Marketing\s+Manager|Growth\s+Marketing\s+Manager|Digital\s+Marketing\s+Specialist|SEO\s+Specialist)\b/i,
+    /\b(Product\s+Manager|Operations\s+Manager|Project\s+Manager|Scrum\s+Master)\b/i
+  ];
+  for (const pat of rolePatterns) {
+    const match = text.match(pat);
+    if (match) return match[1];
+  }
+  const prefix = experienceYears >= 3 ? 'Senior ' : experienceYears < 1 ? 'Junior ' : '';
+  if (detectedDomain === 'Human Resources') return `${prefix}HR Specialist`;
+  if (detectedDomain === 'Finance & Accounting') return `${prefix}Financial Analyst`;
+  if (detectedDomain === 'Marketing & Growth') return `${prefix}Marketing Specialist`;
+  if (detectedDomain === 'Data & Analytics') return `${prefix}Data Analyst`;
+  if (detectedDomain === 'Product & Operations') return `${prefix}Product / Ops Specialist`;
+  return `${prefix}Software Engineer`;
 }
 
 /**
- * High-precision rule & NLP parser (works seamlessly standalone or as Gemini fallback)
+ * High-precision department-aware rule & NLP parser (standalone or Gemini fallback)
  */
 export function evaluateResumeWithNLP(
   fileText: string,
@@ -167,28 +390,48 @@ export function evaluateResumeWithNLP(
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
 
   // Extract Name
-  let name = fileName.replace(/\.[^/.]+$/, '').replace(/[_-]/g, ' ').replace(/resume|cv|profile/gi, '').trim();
-  for (let i = 0; i < Math.min(lines.length, 5); i++) {
+  let name = fileName.replace(/\.[^/.]+$/, '').replace(/[_-]/g, ' ').replace(/resume|cv|profile/gi, '').trim() || 'Candidate';
+  for (let i = 0; i < Math.min(lines.length, 6); i++) {
     const line = lines[i];
-    if (line.length > 2 && line.length < 35 && !line.includes('@') && !line.includes('http') && !line.includes('Page') && !/resume|curriculum|vitae/i.test(line)) {
-      name = line.replace(/[^a-zA-Z\s]/g, '').trim();
-      break;
+    if (
+      line.length > 2 &&
+      line.length < 40 &&
+      !line.includes('@') &&
+      !line.includes('http') &&
+      !/page\s*\d|resume|curriculum|vitae|summary|objective|contact/i.test(line)
+    ) {
+      const cleaned = line.replace(/[^a-zA-Z\s.]/g, '').trim();
+      if (cleaned.length >= 3) {
+        name = cleaned;
+        break;
+      }
     }
   }
 
-  // Extract Email
+  // Extract Email, Phone, Location
   const emailMatch = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-  const email = emailMatch ? emailMatch[0] : `${name.toLowerCase().replace(/\s+/g, '.')}@example.com`;
+  const email = emailMatch ? emailMatch[0] : 'Not provided in resume';
 
-  // Extract Phone
   const phoneMatch = text.match(/(?:\+?\d{1,3}[-.\s]?)?\(?\d{3,5}\)?[-.\s]?\d{3,5}[-.\s]?\d{3,5}/);
-  const phone = phoneMatch ? phoneMatch[0] : '+1 555-014-9201';
+  const phone = phoneMatch ? phoneMatch[0] : 'Not provided';
 
-  // Extract Location
-  const locationMatch = text.match(/\b(Bengaluru|Bangalore|Hyderabad|Mumbai|Delhi|New York|Jersey City|Chicago|London|San Francisco|Seattle|Pune|Chennai|Redmond)\b/i);
-  const location = locationMatch ? locationMatch[0] : 'Remote / Hybrid';
+  const locationMatch = text.match(/\b(Bengaluru|Bangalore|Hyderabad|Mumbai|Delhi|Noida|Gurugram|New York|Jersey City|Chicago|London|San Francisco|Seattle|Austin|Boston|Pune|Chennai|Redmond|Remote)\b/i);
+  const location = locationMatch ? locationMatch[0] : 'Not specified';
 
-  // Evaluate Skills
+  // Detect Domains (Job vs Resume)
+  const jobDomain = detectJobDomain(job);
+  const { domain: resumeDomain } = detectResumeDomain(text);
+  const isDomainMismatch =
+    jobDomain !== 'General' &&
+    resumeDomain !== 'General' &&
+    jobDomain !== resumeDomain &&
+    // Allow Software Engineering <-> Data & Analytics partial overlap without hard mismatch
+    !(
+      (jobDomain === 'Software Engineering' && resumeDomain === 'Data & Analytics') ||
+      (jobDomain === 'Data & Analytics' && resumeDomain === 'Software Engineering')
+    );
+
+  // Evaluate Required & Preferred Skills
   const matchingRequiredSkills: string[] = [];
   const missingRequiredSkills: string[] = [];
   job.requiredSkills.forEach(reqSkill => {
@@ -209,35 +452,24 @@ export function evaluateResumeWithNLP(
     }
   });
 
-  // Extract Education
-  const hasCSDegree = /\b(b\.?tech|b\.?e\.?|bachelor|m\.?s\.?|m\.?tech|master|mca|b\.?s\.?)\b/i.test(text);
-  const hasDiploma = /\b(diploma|certificate|associate)\b/i.test(text);
-  const hasEnglishLitOrArts = /\b(arts|literature|history|marketing|journalism)\b/i.test(text);
-  const educationDegree = hasCSDegree
-    ? 'Bachelor of Technology in Computer Science'
-    : hasDiploma
-    ? 'Diploma in Technical Applications'
-    : hasEnglishLitOrArts
-    ? 'Bachelor of Arts'
-    : 'Undergraduate Degree';
+  // Extract all recognized skills from text for candidate profile
+  const allKnownSkills = Object.keys(SKILL_ALIASES);
+  const extractedSkills = Array.from(
+    new Set([
+      ...matchingRequiredSkills,
+      ...matchingPreferredSkills,
+      ...allKnownSkills.filter(s => containsSkill(text, s)).map(s =>
+        s.replace(/\b\w/g, c => c.toUpperCase())
+      )
+    ])
+  ).slice(0, 18);
 
-  const meetsEducationRequirement = hasCSDegree && !hasDiploma && !hasEnglishLitOrArts;
+  // Education & Experience
+  const edu = evaluateEducation(text, job, jobDomain);
+  const experienceYears = extractExperienceYears(text);
 
-  // Extract Experience
-  const expMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:\+)?\s*(?:years?|yrs?)/i);
-  let experienceYears = 1.5;
-  if (expMatch) {
-    experienceYears = parseFloat(expMatch[1]);
-  } else if (/senior|lead|architect/i.test(text)) {
-    experienceYears = 4.0;
-  } else if (/associate|junior|intern/i.test(text)) {
-    experienceYears = 1.0;
-  } else if (hasDiploma || hasEnglishLitOrArts) {
-    experienceYears = 0.8;
-  }
-
-  // Check Projects
-  const hasProjects = /project|developed|architected|implemented|built/i.test(text);
+  // Check Projects / Initiatives
+  const hasProjectsOrInitiatives = /\b(project|developed|architected|implemented|built|led|spearheaded|managed|launched|designed|optimized)\b/i.test(text);
 
   // Score Calculation
   const reqTotal = job.requiredSkills.length || 1;
@@ -245,148 +477,144 @@ export function evaluateResumeWithNLP(
   const requiredSkillsScore = Math.round(reqRatio * 100);
 
   const prefTotal = job.preferredSkills.length || 1;
-  const prefRatio = matchingPreferredSkills.length / prefTotal;
+  const prefRatio = job.preferredSkills.length > 0 ? matchingPreferredSkills.length / prefTotal : 0.7;
   const preferredSkillsScore = Math.round(prefRatio * 100);
 
-  // Experience Score
   let experienceScore = 70;
-  if (experienceYears >= job.minExperienceYears) {
-    experienceScore = Math.min(100, Math.round(80 + ((experienceYears - job.minExperienceYears) * 8)));
+  if (job.minExperienceYears <= 0) {
+    experienceScore = 90;
+  } else if (experienceYears >= job.minExperienceYears) {
+    experienceScore = Math.min(100, Math.round(82 + (experienceYears - job.minExperienceYears) * 6));
   } else {
-    experienceScore = Math.max(20, Math.round((experienceYears / job.minExperienceYears) * 70));
+    experienceScore = Math.max(15, Math.round((experienceYears / job.minExperienceYears) * 70));
   }
 
-  // Education Score
-  const educationScore = meetsEducationRequirement ? 95 : hasDiploma ? 40 : 25;
+  const educationScore = edu.meetsRequirement ? 95 : 40;
+  const projectQualityScore = hasProjectsOrInitiatives
+    ? Math.round(65 + Math.min(35, matchingRequiredSkills.length * 6))
+    : 35;
 
-  // Project Score
-  const projectQualityScore = hasProjects ? Math.round(75 + Math.min(25, matchingRequiredSkills.length * 4)) : 35;
+  let semanticRelevanceScore = Math.round(
+    requiredSkillsScore * 0.55 +
+    preferredSkillsScore * 0.2 +
+    experienceScore * 0.15 +
+    (isDomainMismatch ? 0 : 10)
+  );
 
-  // Semantic Relevance
-  const semanticRelevanceScore = Math.round((requiredSkillsScore * 0.5) + (preferredSkillsScore * 0.2) + (experienceScore * 0.2) + 10);
+  let matchScore = Math.round(
+    requiredSkillsScore * 0.45 +
+    preferredSkillsScore * 0.15 +
+    experienceScore * 0.15 +
+    educationScore * 0.15 +
+    projectQualityScore * 0.10
+  );
 
-  // Weighted Total Match Score (0 - 100)
-  const matchScore = Math.min(100, Math.max(15, Math.round(
-    (requiredSkillsScore * 0.40) +
-    (preferredSkillsScore * 0.15) +
-    (experienceScore * 0.15) +
-    (educationScore * 0.15) +
-    (projectQualityScore * 0.15)
-  )));
+  // Enforce strict domain mismatch penalty so e.g. HR resume doesn't pass for Software Developer
+  if (isDomainMismatch && reqRatio < 0.4) {
+    matchScore = Math.min(matchScore, 34);
+    semanticRelevanceScore = Math.min(semanticRelevanceScore, 25);
+  }
+
+  matchScore = Math.min(100, Math.max(10, matchScore));
 
   // Status determination
   let status: CandidateStatus = 'Rejected';
-  if (matchScore >= 75 && matchingRequiredSkills.length >= Math.ceil(reqTotal * 0.65) && meetsEducationRequirement) {
+  if (!isDomainMismatch && matchScore >= 75 && reqRatio >= 0.6 && edu.meetsRequirement) {
     status = 'Shortlisted';
-  } else if (matchScore >= 50 && matchingRequiredSkills.length >= Math.ceil(reqTotal * 0.45)) {
+  } else if (!isDomainMismatch && matchScore >= 50 && reqRatio >= 0.35) {
     status = 'Under Review';
   } else {
     status = 'Rejected';
   }
 
-  // Explainable Reasons Generation
+  // Explainable Reasons
   const reasons: string[] = [];
   const rejectionOrReviewReasons: string[] = [];
+
+  if (!isDomainMismatch && resumeDomain !== 'General') {
+    reasons.push(`Strong department alignment: Resume profile matches ${resumeDomain} (${job.department})`);
+  }
 
   if (matchingRequiredSkills.length > 0) {
     reasons.push(`Matches ${matchingRequiredSkills.length}/${job.requiredSkills.length} required skills (${matchingRequiredSkills.join(', ')})`);
   }
 
-  if (matchingRequiredSkills.includes('Java') && matchingRequiredSkills.includes('Python')) {
-    reasons.push('Strong Java and Python knowledge with demonstrated backend execution');
-  } else if (matchingRequiredSkills.includes('Java')) {
-    reasons.push('Robust enterprise Java background and object-oriented architecture');
-  } else if (matchingRequiredSkills.includes('Python')) {
-    reasons.push('Solid Python backend and data handling experience');
-  }
-
-  if (matchingRequiredSkills.includes('SQL')) {
-    reasons.push('SQL database experience found in relational data schema and queries');
-  }
-
-  if (meetsEducationRequirement) {
-    reasons.push(`Meets required qualification (${educationDegree})`);
-  } else {
-    rejectionOrReviewReasons.push(`Qualification mismatch: candidate possesses ${educationDegree}, role requires ${job.education}`);
-  }
-
-  if (hasProjects) {
-    reasons.push('Relevant project experience showcasing practical application of core tech stack');
-  }
-
-  if (/intern|internship/i.test(text)) {
-    reasons.push('Internship experience matches foundational job expectations');
-  }
-
   if (matchingPreferredSkills.length > 0) {
-    reasons.push(`Matches preferred bonus skills: ${matchingPreferredSkills.join(', ')}`);
+    reasons.push(`Matches preferred skills: ${matchingPreferredSkills.join(', ')}`);
   }
 
-  // Rejection reasons
+  if (edu.meetsRequirement) {
+    reasons.push(`Meets educational qualification (${edu.degree} in ${edu.field})`);
+  } else {
+    rejectionOrReviewReasons.push(`Qualification mismatch: found ${edu.degree} (${edu.field}), role requires ${job.education}`);
+  }
+
+  if (experienceYears >= job.minExperienceYears) {
+    reasons.push(`Meets experience requirement (${experienceYears} yrs vs ${job.requiredExperience} required)`);
+  } else {
+    rejectionOrReviewReasons.push(`Experience of ${experienceYears} year(s) is below the required ${job.requiredExperience}`);
+  }
+
+  if (isDomainMismatch) {
+    rejectionOrReviewReasons.unshift(
+      `Department mismatch: Resume aligns with ${resumeDomain}, whereas this role is in ${job.department} (${job.title}).`
+    );
+  }
+
   if (missingRequiredSkills.length > 0) {
-    rejectionOrReviewReasons.push(`Missing critical required skills: ${missingRequiredSkills.join(', ')}`);
+    rejectionOrReviewReasons.push(`Missing required skills: ${missingRequiredSkills.join(', ')}`);
   }
 
-  if (experienceYears < job.minExperienceYears) {
-    rejectionOrReviewReasons.push(`Total experience of ${experienceYears} year(s) is below the minimum required ${job.requiredExperience}`);
-  }
-
-  if (status === 'Rejected' && reasons.length === 0) {
-    rejectionOrReviewReasons.push('No technical alignment with the target job profile found.');
-  }
+  const candidateRole = detectCandidateRoleTitle(text, resumeDomain, experienceYears);
 
   const executiveSummary = status === 'Shortlisted'
-    ? `${name} is an impressive candidate achieving a ${matchScore}% match score. Demonstrates mastery of ${matchingRequiredSkills.length}/${job.requiredSkills.length} mandatory skills with accredited technical education and relevant project execution.`
+    ? `${name} scored ${matchScore}% for ${job.title} (${job.department}), matching ${matchingRequiredSkills.length}/${job.requiredSkills.length} core requirements with ${experienceYears} years of relevant ${resumeDomain} experience.`
     : status === 'Under Review'
-    ? `${name} attained a match score of ${matchScore}%. Holds partial required competencies, but has skill or experience gaps (${missingRequiredSkills.slice(0, 3).join(', ')}). Manual review suggested.`
-    : `${name} scored ${matchScore}% and does not meet the necessary technical criteria for ${job.title}. Deficiencies detected in mandatory skill sets (${missingRequiredSkills.join(', ')}) or qualification alignment.`;
+    ? `${name} scored ${matchScore}% for ${job.title} (${job.department}). Shows partial alignment (${matchingRequiredSkills.length}/${job.requiredSkills.length} required skills) with gaps in ${missingRequiredSkills.slice(0, 3).join(', ') || 'experience'}.`
+    : isDomainMismatch
+    ? `${name} scored ${matchScore}% and was rejected due to a department mismatch: background aligns with ${resumeDomain} rather than ${job.department} (${job.title}).`
+    : `${name} scored ${matchScore}% and does not meet the core requirements for ${job.title} (${job.department}). Missing critical skills: ${missingRequiredSkills.join(', ') || 'domain alignment'}.`;
 
   return {
     name,
     email,
     phone,
     location,
+    department: job.department,
+    detectedDomain: resumeDomain,
     education: [
       {
-        degree: educationDegree,
-        institution: 'Accredited University / Technical Institute',
-        year: '2023',
-        grade: 'First Class / Honors',
-        field: 'Computer Engineering',
-        meetsRequirement: meetsEducationRequirement
+        degree: edu.degree,
+        institution: 'Extracted from Resume',
+        field: edu.field,
+        meetsRequirement: edu.meetsRequirement
       }
     ],
-    skills: [...matchingRequiredSkills, ...matchingPreferredSkills, 'Git', 'Linux'],
+    skills: extractedSkills,
     experienceYears,
     workHistory: [
       {
-        role: experienceYears >= 2 ? 'Software Engineer' : 'Junior Developer',
-        company: 'Technology Solutions Enterprise',
+        role: candidateRole,
+        company: 'Extracted from Resume',
         duration: `${experienceYears} years`,
         years: experienceYears,
-        highlights: [
-          'Engineered and tested application modules matching business requirements.',
-          'Maintained version-controlled repositories and participated in sprint reviews.'
+        highlights: reasons.slice(0, 2)
+      }
+    ],
+    internships: /\bintern(ship)?\b/i.test(text)
+      ? [{ role: `${resumeDomain} Intern`, company: 'Prior Organization', duration: 'Internship', description: 'Mentioned in resume' }]
+      : [],
+    projects: hasProjectsOrInitiatives
+      ? [
+          {
+            title: `${resumeDomain} Initiatives & Deliverables`,
+            techStack: matchingRequiredSkills.slice(0, 4),
+            description: 'Demonstrated practical execution and domain deliverables in resume.'
+          }
         ]
-      }
-    ],
-    internships: /intern/i.test(text) ? [
-      {
-        role: 'Engineering Intern',
-        company: 'Software Systems Lab',
-        duration: '6 months',
-        description: 'Assisted senior engineers in testing and database integration.'
-      }
-    ] : [],
-    projects: [
-      {
-        title: 'Enterprise Service Module',
-        techStack: matchingRequiredSkills.slice(0, 4),
-        description: 'Developed backend processing logic and RESTful endpoints.'
-      }
-    ],
-    certifications: text.match(/(?:certified|certification|aws|oracle|scrum|hacker\s*rank)[^\n.]*/gi)?.slice(0, 3) || [],
-    rawText: text.slice(0, 2000),
+      : [],
+    certifications: text.match(/(?:certified|certification|shrm|cpa|cfa|aws|azure|scrum|pmp)[^\n.]*/gi)?.slice(0, 4) || [],
+    rawText: text.slice(0, 2500),
     matchScore,
     status,
     scoreBreakdown: {
@@ -410,7 +638,7 @@ export function evaluateResumeWithNLP(
 }
 
 /**
- * Full AI Evaluation using Gemini 2.5 Flash
+ * Full AI Evaluation using Gemini 2.5 Flash (with department-aware domain validation)
  */
 export async function evaluateResumeWithAI(
   fileText: string,
@@ -424,13 +652,13 @@ export async function evaluateResumeWithAI(
 
   try {
     const prompt = `
-You are the senior talent evaluation engine for an Automated Resume Shortlisting System.
-Carefully review the provided resume text against the target Job Profile.
+You are an enterprise-grade Recruiter AI Resume Shortlisting Engine.
+Evaluate the uploaded resume strictly against the target Company, Department, and Job Profile.
 
 TARGET JOB PROFILE:
-Company: ${job.companyId}
-Job Title: ${job.title}
+Company ID: ${job.companyId}
 Department: ${job.department}
+Job Title: ${job.title}
 Location: ${job.location}
 Required Experience: ${job.requiredExperience} (Minimum: ${job.minExperienceYears} years)
 Education Qualification Required: ${job.education}
@@ -442,32 +670,31 @@ ${job.description}
 RESUME FILE NAME: ${fileName}
 RESUME TEXT CONTENT:
 """
-${fileText.slice(0, 6000)}
+${fileText.slice(0, 7500)}
 """
 
-EVALUATION INSTRUCTIONS:
-1. Extract Candidate Contact Details: Name, Email, Phone, Location.
-2. Extract Education history (degree, institution, graduation year, grade/GPA, and whether it satisfies the job qualification: ${job.education}).
-3. Extract all candidate technical skills found in resume.
-4. Calculate Total Experience in years.
-5. Extract Work History, Internships, Projects (with tech stacks), and Certifications.
-6. Compare with Job Requirements:
-   - Identify which Required Core Skills are present in candidate resume vs missing.
-   - Identify which Preferred Bonus Skills are present vs missing.
-   - Calculate Match Score (0 - 100):
-     * Required skills match (40% weight)
-     * Preferred skills match (15% weight)
-     * Experience match (15% weight)
-     * Education match (15% weight)
-     * Project relevance & depth (15% weight)
-   - Assign Classification Status:
-     * "Shortlisted" if score >= 75 and candidate has solid majority of required skills and meets education.
-     * "Under Review" if score is between 50 and 74.
-     * "Rejected" if score < 50 or major qualification/core skill deficit.
-7. Provide Explainable Reasons:
-   - List 4-6 specific, evidence-grounded reasons (e.g. "Matches 5/6 required skills (Java, Python, SQL, DSA, OOP)", "Strong Java and Python knowledge", "SQL experience found in query optimization", "Meets required qualification (B.Tech CSE)", "Relevant project experience (Distributed API)", "Internship experience matches the job").
-   - List clear rejection or review reasons if candidate is missing required skills, has insufficient experience, or has a qualification mismatch.
-8. Provide a concise 2-3 sentence executive summary for the recruiter.
+CRITICAL EVALUATION RULES:
+1. DEPARTMENT & DOMAIN RECOGNITION:
+   - First determine the candidate's actual primary career domain (e.g., "Software Engineering", "Human Resources", "Data & Analytics", "Finance & Accounting", "Marketing & Growth", "Product & Operations") and set "detectedDomain".
+   - Compare it strictly with the target Department ("${job.department}") and Job Title ("${job.title}").
+   - An HR resume MUST NOT score well for a Software Developer role, and a Software Developer resume MUST NOT score well for an HR role. Generic soft skills (e.g., "communication", "teamwork") must NEVER compensate for missing domain-specific required skills.
+   - If there is a clear department/domain mismatch and low required skill overlap, cap matchScore at <= 35, set status to "Rejected", and explicitly state the department mismatch in rejectionOrReviewReasons.
+2. SKILL MATCHING (with semantic synonyms):
+   - Check each Required Core Skill and Preferred Bonus Skill against the resume (recognizing equivalents like JS/JavaScript, K8s/Kubernetes, TA/Talent Acquisition, HRIS/Workday, FP&A/Financial Planning, etc.).
+   - Populate matchingRequiredSkills, missingRequiredSkills, matchingPreferredSkills, missingPreferredSkills using the exact skill names from the job profile.
+3. SCORING (0 - 100):
+   - requiredSkillsScore (45% weight)
+   - preferredSkillsScore (15% weight)
+   - experienceScore (15% weight)
+   - educationScore (15% weight)
+   - projectQualityScore (10% weight)
+   - Status rules:
+     * "Shortlisted": matchScore >= 75, >= 60% of required skills matched, no domain mismatch, and meets education.
+     * "Under Review": matchScore 50-74, no domain mismatch.
+     * "Rejected": matchScore < 50 or domain mismatch or missing majority of required skills.
+4. EXPLAINABLE OUTPUT:
+   - Provide specific, evidence-backed reasons and clear gaps.
+   - Provide a concise 2-3 sentence executiveSummary for the recruiter.
 `;
 
     const response = await ai.models.generateContent({
@@ -482,6 +709,7 @@ EVALUATION INSTRUCTIONS:
             email: { type: Type.STRING },
             phone: { type: Type.STRING },
             location: { type: Type.STRING },
+            detectedDomain: { type: Type.STRING },
             education: {
               type: Type.ARRAY,
               items: {
@@ -497,10 +725,7 @@ EVALUATION INSTRUCTIONS:
                 required: ['degree', 'institution', 'meetsRequirement']
               }
             },
-            skills: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING }
-            },
+            skills: { type: Type.ARRAY, items: { type: Type.STRING } },
             experienceYears: { type: Type.NUMBER },
             workHistory: {
               type: Type.ARRAY,
@@ -511,10 +736,7 @@ EVALUATION INSTRUCTIONS:
                   company: { type: Type.STRING },
                   duration: { type: Type.STRING },
                   years: { type: Type.NUMBER },
-                  highlights: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING }
-                  }
+                  highlights: { type: Type.ARRAY, items: { type: Type.STRING } }
                 },
                 required: ['role', 'company', 'duration', 'highlights']
               }
@@ -538,24 +760,15 @@ EVALUATION INSTRUCTIONS:
                 type: Type.OBJECT,
                 properties: {
                   title: { type: Type.STRING },
-                  techStack: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING }
-                  },
+                  techStack: { type: Type.ARRAY, items: { type: Type.STRING } },
                   description: { type: Type.STRING }
                 },
                 required: ['title', 'techStack', 'description']
               }
             },
-            certifications: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING }
-            },
+            certifications: { type: Type.ARRAY, items: { type: Type.STRING } },
             matchScore: { type: Type.NUMBER },
-            status: {
-              type: Type.STRING,
-              enum: ['Shortlisted', 'Under Review', 'Rejected']
-            },
+            status: { type: Type.STRING, enum: ['Shortlisted', 'Under Review', 'Rejected'] },
             scoreBreakdown: {
               type: Type.OBJECT,
               properties: {
@@ -575,36 +788,19 @@ EVALUATION INSTRUCTIONS:
                 'semanticRelevanceScore'
               ]
             },
-            matchingRequiredSkills: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING }
-            },
-            missingRequiredSkills: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING }
-            },
-            matchingPreferredSkills: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING }
-            },
-            missingPreferredSkills: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING }
-            },
-            reasons: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING }
-            },
-            rejectionOrReviewReasons: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING }
-            },
+            matchingRequiredSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
+            missingRequiredSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
+            matchingPreferredSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
+            missingPreferredSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
+            reasons: { type: Type.ARRAY, items: { type: Type.STRING } },
+            rejectionOrReviewReasons: { type: Type.ARRAY, items: { type: Type.STRING } },
             executiveSummary: { type: Type.STRING }
           },
           required: [
             'name',
             'email',
             'phone',
+            'detectedDomain',
             'education',
             'skills',
             'experienceYears',
@@ -623,11 +819,14 @@ EVALUATION INSTRUCTIONS:
 
     if (response.text) {
       const parsed = JSON.parse(response.text);
+      const clampedScore = Math.min(100, Math.max(0, Math.round(parsed.matchScore || 0)));
       return {
         ...parsed,
+        matchScore: clampedScore,
+        department: job.department,
         fileName,
         fileType,
-        rawText: fileText.slice(0, 2000)
+        rawText: fileText.slice(0, 2500)
       };
     }
 

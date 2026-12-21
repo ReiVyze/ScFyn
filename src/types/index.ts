@@ -45,15 +45,17 @@ export interface Candidate {
   companyId: string;
   jobId: string;
   jobTitle: string;
+  department?: string;
   fileName: string;
   fileType: string;
   uploadedAt: string;
-  
-  // Extracted candidate profile
+
+  // Extracted candidate profile from resume
   name: string;
   email: string;
   phone: string;
   location?: string;
+  detectedDomain?: string;
   education: CandidateEducation[];
   skills: string[];
   experienceYears: number;
@@ -86,7 +88,7 @@ export interface JobProfile {
   type: string; // 'Full-Time' | 'Internship' | 'Contract'
   requiredExperience: string; // e.g. "2+ years"
   minExperienceYears: number;
-  education: string; // e.g. "B.Tech/B.E in CS/IT or equivalent"
+  education: string; // e.g. "B.Tech/B.E in CS/IT or MBA in HR"
   description: string;
   requiredSkills: string[];
   preferredSkills: string[];
@@ -103,20 +105,8 @@ export interface Company {
   color: string;
   industry: string;
   location: string;
-  website: string;
-  recruiterEmail: string;
-  recruiterName: string;
-  password?: string;
+  website?: string;
   description: string;
-}
-
-export interface User {
-  id: string;
-  email: string;
-  name: string;
-  role: 'admin' | 'recruiter';
-  companyId?: string;
-  companyName?: string;
 }
 
 export interface RecruiterStats {

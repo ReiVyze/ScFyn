@@ -1,27 +1,7 @@
-import { feFlood } from 'motion/react-m';
-import { Candidate, CandidateStatus, Company, JobProfile, RecruiterStats, User } from '../types/index.ts';
-
-const TOKEN_KEY = 'resume_sys_token';
-
-export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
-}
-
-export function setStoredToken(token: string) {
-  localStorage.setItem(TOKEN_KEY, token);
-}
-
-export function clearStoredToken() {
-  localStorage.removeItem(TOKEN_KEY);
-}
+import type { Candidate, CandidateStatus, Company, JobProfile, RecruiterStats } from '../types/index.ts';
 
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const token = getStoredToken();
   const headers = new Headers(options.headers || {});
-  
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
 
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -41,28 +21,6 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 }
 
 export const api = {
-  // Auth
-  async login(payload: { email?: string; username?: string; password?: string; companyId?: string }): Promise<{ token: string; user: User; company?: Company }> {
-    const data = await request<{ token: string; user: User; company?: Company }>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-    setStoredToken(data.token);
-    return data;
-  },
-
-  async getMe(): Promise<{ user: User; company?: Company }> {
-    return request<{ user: User; company?: Company }>('/api/auth/me');
-  },
-
-  async logout(): Promise<void> {
-    try {
-      await request('/api/auth/logout', { method: 'POST' });
-    } finally {
-      clearStoredToken();
-    }
-  },
-
   // Companies
   async getCompanies(): Promise<Company[]> {
     return request<Company[]>('/api/companies');
@@ -79,7 +37,20 @@ export const api = {
     });
   },
 
-  // Jobs
+  async updateCompany(id: string, payload: Partial<Company>): Promise<Company> {
+    return request<Company>(`/api/companies/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  async deleteCompany(id: string): Promise<{ success: boolean }> {
+    return request<{ success: boolean }>(`/api/companies/${id}`, {
+      method: 'DELETE'
+    });
+  },
+
+  // Jobs & Departments
   async getJobs(companyId?: string): Promise<JobProfile[]> {
     const query = companyId ? `?companyId=${encodeURIComponent(companyId)}` : '';
     return request<JobProfile[]>(`/api/jobs${query}`);
@@ -109,12 +80,13 @@ export const api = {
     });
   },
 
-  // Candidates
+  // Resumes / Candidates
   async getCandidates(params?: {
     companyId?: string;
     search?: string;
     status?: string;
     jobId?: string;
+    department?: string;
     sortBy?: string;
   }): Promise<Candidate[]> {
     const searchParams = new URLSearchParams();
@@ -122,9 +94,10 @@ export const api = {
     if (params?.search) searchParams.set('search', params.search);
     if (params?.status) searchParams.set('status', params.status);
     if (params?.jobId) searchParams.set('jobId', params.jobId);
+    if (params?.department) searchParams.set('department', params.department);
     if (params?.sortBy) searchParams.set('sortBy', params.sortBy);
 
-    const qs = searchParams.toString();  
+    const qs = searchParams.toString();
     return request<Candidate[]>(`/api/candidates${qs ? `?${qs}` : ''}`);
   },
 
@@ -136,13 +109,6 @@ export const api = {
     return request<{ success: boolean; count: number; candidates: Candidate[] }>('/api/candidates/upload', {
       method: 'POST',
       body: formData
-    });
-  },
-
-  async loadSampleResumes(jobId: string, sampleId?: string): Promise<{ success: boolean; count: number; candidates: Candidate[] }> {
-    return request<{ success: boolean; count: number; candidates: Candidate[] }>('/api/candidates/sample-upload', {
-      method: 'POST',
-      body: JSON.stringify({ jobId, sampleId })
     });
   },
 
@@ -165,7 +131,7 @@ export const api = {
     return request<RecruiterStats>(`/api/stats${query}`);
   },
 
-  // Reset demo data
+  // Reset workspace
   async resetData(): Promise<{ success: boolean; message: string }> {
     return request<{ success: boolean; message: string }>('/api/reset-data', {
       method: 'POST'

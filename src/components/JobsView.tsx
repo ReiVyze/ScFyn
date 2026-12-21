@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { JobProfile } from '../types/index.ts';
+import type { JobProfile } from '../types/index.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { api } from '../services/api.ts';
-import { SKILL_CATEGORIES } from '../data/skillsCatalog.ts';
+import { SKILL_CATEGORIES, DEPARTMENT_TEMPLATES } from '../data/skillsCatalog.ts';
 import { 
   Briefcase, 
   Plus, 
@@ -19,7 +19,8 @@ import {
   Tag,
   Search,
   Check,
-  AlertTriangle
+  AlertTriangle,
+  Pencil
 } from 'lucide-react';
 
 interface JobsViewProps {
@@ -33,34 +34,73 @@ export const JobsView: React.FC<JobsViewProps> = ({
   onRefreshJobs,
   onSelectJobForUpload
 }) => {
-  const { company, activeCompanyId } = useAuth();
+  const { activeCompanyId } = useAuth();
   const { theme } = useTheme();
   const isLight = theme === 'light';
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [jobToDelete, setJobToDelete] = useState<JobProfile | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [departmentFilter, setDepartmentFilter] = useState<string>('All');
 
   // Form State
   const [title, setTitle] = useState('');
-  const [department, setDepartment] = useState('Technology Consulting');
-  const [location, setLocation] = useState('Bengaluru, India (Hybrid)');
+  const [department, setDepartment] = useState('Software Engineering');
+  const [location, setLocation] = useState('Remote / Hybrid');
   const [type, setType] = useState('Full-Time');
   const [requiredExperience, setRequiredExperience] = useState('2+ years');
   const [minExperienceYears, setMinExperienceYears] = useState(2);
-  const [education, setEducation] = useState('B.Tech / B.E in CS / IT or equivalent STEM degree');
+  const [education, setEducation] = useState('B.Tech / B.E. / B.S. in Computer Science, IT, or equivalent');
   const [description, setDescription] = useState('');
   
   // Dynamic skill tags
-  const [requiredSkills, setRequiredSkills] = useState<string[]>(['Java', 'Python', 'SQL', 'DSA', 'OOP', 'Git']);
+  const [requiredSkills, setRequiredSkills] = useState<string[]>(['Java', 'Python', 'SQL', 'Git', 'REST APIs']);
   const [reqInput, setReqInput] = useState('');
   
-  const [preferredSkills, setPreferredSkills] = useState<string[]>(['Spring Boot', 'AWS', 'Docker', 'Microservices']);
+  const [preferredSkills, setPreferredSkills] = useState<string[]>(['Docker', 'AWS', 'TypeScript', 'Microservices']);
   const [prefInput, setPrefInput] = useState('');
 
   // Preset Skill Picker State
   const [skillSearch, setSkillSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
+
+  const applyDepartmentTemplate = (deptName: string) => {
+    const tpl = DEPARTMENT_TEMPLATES.find(t => t.name === deptName);
+    setDepartment(deptName);
+    if (tpl) {
+      setEducation(tpl.defaultEducation);
+      setRequiredExperience(tpl.defaultExperience);
+      setMinExperienceYears(tpl.minExperienceYears);
+      setRequiredSkills([...tpl.sampleRequiredSkills]);
+      setPreferredSkills([...tpl.samplePreferredSkills]);
+      const matchingCat = SKILL_CATEGORIES.find(c => c.department === deptName);
+      if (matchingCat) setSelectedCategory(matchingCat.category);
+    }
+  };
+
+  const openCreateModal = () => {
+    setEditingJobId(null);
+    setTitle('');
+    setDescription('');
+    applyDepartmentTemplate('Software Engineering');
+    setModalOpen(true);
+  };
+
+  const openEditModal = (job: JobProfile) => {
+    setEditingJobId(job.id);
+    setTitle(job.title);
+    setDepartment(job.department);
+    setLocation(job.location);
+    setType(job.type);
+    setRequiredExperience(job.requiredExperience);
+    setMinExperienceYears(job.minExperienceYears);
+    setEducation(job.education);
+    setDescription(job.description);
+    setRequiredSkills([...job.requiredSkills]);
+    setPreferredSkills([...job.preferredSkills]);
+    setModalOpen(true);
+  };
 
   const addRequiredSkill = (skillToAdd?: string) => {
     const s = (skillToAdd || reqInput).trim();
@@ -98,7 +138,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
 
     setSaving(true);
     try {
-      await api.createJob({
+      const payload = {
         companyId: activeCompanyId,
         title,
         department,
@@ -107,19 +147,25 @@ export const JobsView: React.FC<JobsViewProps> = ({
         requiredExperience,
         minExperienceYears,
         education,
-        description: description || `We are seeking an outstanding ${title} to join our team. Must have strong fundamentals in ${requiredSkills.join(', ')}.`,
+        description: description || `We are seeking a qualified ${title} in our ${department} department with strong skills in ${requiredSkills.join(', ')}.`,
         requiredSkills,
         preferredSkills
-      });
+      };
+
+      if (editingJobId) {
+        await api.updateJob(editingJobId, payload);
+      } else {
+        await api.createJob(payload);
+      }
 
       setModalOpen(false);
+      setEditingJobId(null);
       onRefreshJobs();
 
-      // Reset form
       setTitle('');
       setDescription('');
     } catch (err) {
-      console.error('Failed to create job:', err);
+      console.error('Failed to save job:', err);
     } finally {
       setSaving(false);
     }
@@ -155,17 +201,38 @@ export const JobsView: React.FC<JobsViewProps> = ({
         </div>
 
         <button
-          onClick={() => setModalOpen(true)}
+          onClick={openCreateModal}
           className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs shadow-lg shadow-indigo-600/30 flex items-center gap-2 transition cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
-          <span>Create New Job Role</span>
+          <span>Add Department Role</span>
         </button>
       </div>
 
+      {/* Department Filter Pills */}
+      {jobs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {['All', ...Array.from(new Set(jobs.map(j => j.department)))].map(dept => (
+            <button
+              key={dept}
+              onClick={() => setDepartmentFilter(dept)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                departmentFilter === dept
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : isLight
+                  ? 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                  : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {dept}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Jobs Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {jobs.map(job => (
+        {jobs.filter(j => departmentFilter === 'All' || j.department === departmentFilter).map(job => (
           <div
             key={job.id}
             className="p-6 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col justify-between space-y-4 hover:border-slate-700 transition"
@@ -180,10 +247,17 @@ export const JobsView: React.FC<JobsViewProps> = ({
                   <h3 className="text-lg font-bold text-white mt-0.5">{job.title}</h3>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                     Active
                   </span>
+                  <button
+                    onClick={() => openEditModal(job)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-400 hover:bg-indigo-500/10 transition cursor-pointer"
+                    title="Edit Department Role & Skills"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
                   <button
                     onClick={() => setJobToDelete(job)}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
@@ -279,11 +353,11 @@ export const JobsView: React.FC<JobsViewProps> = ({
             </p>
           </div>
           <button
-            onClick={() => setModalOpen(true)}
+            onClick={openCreateModal}
             className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer shadow-md shadow-indigo-600/20 transition"
           >
             <Plus className="w-4 h-4" />
-            Create First Job Profile
+            Create First Department Role
           </button>
         </div>
       )}
@@ -296,8 +370,12 @@ export const JobsView: React.FC<JobsViewProps> = ({
             {/* Modal Header */}
             <div className="p-6 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
               <div>
-                <h3 className="text-lg font-bold text-white">Create New Job Profile</h3>
-                <p className="text-xs text-slate-400 mt-0.5">Define role criteria & required skill benchmarks</p>
+                <h3 className="text-lg font-bold text-white">
+                  {editingJobId ? 'Edit Department Job Profile' : 'Create Department Job Profile'}
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Pick a department template or define custom department & required skills
+                </p>
               </div>
               <button
                 onClick={() => setModalOpen(false)}
@@ -310,6 +388,29 @@ export const JobsView: React.FC<JobsViewProps> = ({
             {/* Modal Form */}
             <form onSubmit={handleCreateJob} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
               
+              {/* Department Quick Presets */}
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Department Preset (Auto-fills skills & criteria)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {DEPARTMENT_TEMPLATES.map(tpl => (
+                    <button
+                      key={tpl.name}
+                      type="button"
+                      onClick={() => applyDepartmentTemplate(tpl.name)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                        department === tpl.name
+                          ? 'bg-indigo-600 border-indigo-500 text-white'
+                          : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                      }`}
+                    >
+                      {tpl.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Job Title *</label>

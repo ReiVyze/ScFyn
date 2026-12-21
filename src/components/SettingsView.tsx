@@ -2,34 +2,32 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { api } from '../services/api.ts';
-import { 
-  Settings, 
-  Building2, 
-  ShieldCheck, 
-  Key, 
-  Plus, 
-  RefreshCw, 
-  Check, 
+import {
+  Settings,
+  Building2,
+  ShieldCheck,
+  Plus,
+  RefreshCw,
+  Check,
   Sparkles,
-  Lock,
-  Mail,
-  UserCheck
+  Trash2
 } from 'lucide-react';
 
 interface SettingsViewProps {
   onRefreshData: () => void;
 }
 
+const COMPANY_COLORS = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#0a2f64', '#86bc25'];
+
 export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshData }) => {
-  const { user, company, companies, activeCompanyId, switchCompany, refreshCompanies, isAdmin } = useAuth();
+  const { companies, activeCompanyId, switchCompany, refreshCompanies } = useAuth();
   const { theme } = useTheme();
   const isLight = theme === 'light';
 
-  // Admin New Company Form
   const [newCompanyName, setNewCompanyName] = useState('');
   const [newCompanyIndustry, setNewCompanyIndustry] = useState('');
-  const [newCompanyEmail, setNewCompanyEmail] = useState('');
   const [newCompanyLocation, setNewCompanyLocation] = useState('Global / Hybrid');
+  const [newCompanyColor, setNewCompanyColor] = useState('#4f46e5');
   const [creating, setCreating] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -41,22 +39,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshData }) => 
     setCreating(true);
     setSuccessMsg(null);
     try {
-      await api.createCompany({
-        name: newCompanyName,
-        industry: newCompanyIndustry || 'Enterprise Technology',
-        recruiterEmail: newCompanyEmail || `recruiter@${newCompanyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.com`,
-        recruiterName: `${newCompanyName} Talent Team`,
-        location: newCompanyLocation,
-        website: `https://www.${newCompanyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.com`,
-        description: `Enterprise workspace for ${newCompanyName}`,
-        password: `${newCompanyName.toLowerCase().replace(/[^a-z0-9]/g, '')}123`
+      const created = await api.createCompany({
+        name: newCompanyName.trim(),
+        industry: newCompanyIndustry.trim() || 'Enterprise',
+        location: newCompanyLocation.trim() || 'Global / Hybrid',
+        color: newCompanyColor,
+        description: `Recruiter workspace for ${newCompanyName.trim()}`
       });
 
-      await refreshCompanies();
-      setSuccessMsg(`Company "${newCompanyName}" account provisioned successfully!`);
+      await refreshCompanies(created.id);
+      onRefreshData();
+      setSuccessMsg(`Company "${created.name}" added! You can now add department roles under Jobs.`);
       setNewCompanyName('');
       setNewCompanyIndustry('');
-      setNewCompanyEmail('');
     } catch (err) {
       console.error('Failed to create company:', err);
     } finally {
@@ -64,13 +59,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshData }) => 
     }
   };
 
+  const handleDeleteCompany = async (id: string, name: string) => {
+    if (companies.length <= 1) {
+      alert('At least one company workspace must remain active.');
+      return;
+    }
+    if (!confirm(`Delete company "${name}" and all its department jobs and evaluated resumes?`)) return;
+
+    try {
+      await api.deleteCompany(id);
+      await refreshCompanies();
+      onRefreshData();
+      setSuccessMsg(`Company "${name}" removed.`);
+    } catch (err) {
+      console.error('Failed to delete company:', err);
+    }
+  };
+
   const handleReset = async () => {
-    if (confirm('Reset application data back to default demo state?')) {
+    if (confirm('Reset workspace to default companies and clear all uploaded resumes?')) {
       setResetting(true);
       try {
         await api.resetData();
+        await refreshCompanies('deloitte');
         onRefreshData();
-        setSuccessMsg('System reset to initial verified seed state.');
+        setSuccessMsg('Workspace reset to default state.');
       } finally {
         setResetting(false);
       }
@@ -79,196 +92,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshData }) => 
 
   return (
     <div className="space-y-6">
-      
+
       {/* Title */}
       <div>
         <h1 className={`text-2xl font-bold tracking-tight flex items-center gap-2 ${isLight ? 'text-slate-900' : 'text-white'}`}>
           <Settings className="w-6 h-6 text-indigo-400" />
-          System Settings & Multi-Tenant Administration
+          Companies & Shortlisting Configuration
         </h1>
         <p className="text-xs text-slate-400 mt-1">
-          Manage isolated enterprise accounts, authentication rules, and AI shortlisting parameters.
+          Add and manage companies, switch active workspaces, and review AI shortlisting rules.
         </p>
       </div>
 
       {successMsg && (
         <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-800/60 text-xs text-emerald-300 flex items-center gap-2">
-          <Check className="w-4 h-4" />
+          <Check className="w-4 h-4 shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
-      {/* Account Profiles Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
-        {/* Company Account Profile or Admin Workspace List */}
-        <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <Building2 className="w-5 h-5 text-indigo-400" />
-              {isAdmin ? `Configured Company Workspaces (${companies.length})` : `${company?.name || 'Company'} Profile`}
-            </h3>
-            <span className="text-xs text-slate-500">
-              {isAdmin ? 'Admin multi-tenant control' : 'Dedicated recruiter workspace'}
-            </span>
-          </div>
-
-          {isAdmin ? (
-            <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
-              {companies.map(c => {
-                const isActive = c.id === activeCompanyId;
-                return (
-                  <div
-                    key={c.id}
-                    className={`p-3.5 rounded-xl border transition flex items-center justify-between ${
-                      isActive
-                        ? 'bg-indigo-950/30 border-indigo-700/80'
-                        : 'bg-slate-950 border-slate-800/80 hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div
-                        className="w-9 h-9 rounded-lg flex items-center justify-center font-bold text-white text-xs shadow-xs"
-                        style={{ backgroundColor: c.color }}
-                      >
-                        {c.logo}
-                      </div>
-                      <div>
-                        <div className="font-bold text-white text-xs">{c.name}</div>
-                        <div className="text-[11px] text-slate-400">{c.recruiterEmail}</div>
-                      </div>
-                    </div>
-
-                    <div>
-                      {isActive ? (
-                        <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                          Active View
-                        </span>
-                      ) : (
-                        <button
-                          onClick={() => switchCompany(c.id)}
-                          className="px-3 py-1 rounded-md text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
-                        >
-                          Inspect
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
-              <div className="flex items-center gap-3 pb-3 border-b border-slate-800">
-                <div
-                  className="w-12 h-12 rounded-xl flex items-center justify-center font-bold text-white text-base shadow-md"
-                  style={{ backgroundColor: company?.color || '#4f46e5' }}
-                >
-                  {company?.logo || 'CO'}
-                </div>
-                <div>
-                  <h4 className="text-base font-bold text-white">{company?.name}</h4>
-                  <p className="text-xs text-indigo-400">{company?.industry}</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
-                <div>
-                  <span className="text-slate-500 block">Recruiter Contact:</span>
-                  <span className="text-slate-200 font-medium">{company?.recruiterEmail}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">HQ / Operations:</span>
-                  <span className="text-slate-200 font-medium">{company?.location}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">Official Website:</span>
-                  <span className="text-slate-200 font-medium">{company?.website}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">Data Isolation:</span>
-                  <span className="text-emerald-400 font-semibold flex items-center gap-1 mt-0.5">
-                    <ShieldCheck className="w-3.5 h-3.5" /> Enforced (Locked to {company?.name})
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* AI & Security Details */}
-        <div className="space-y-6">
-          
-          {/* Security & Multi-Tenant Model */}
-          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-emerald-400" />
-              Tenant Data Isolation & Security Architecture
-            </h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Every company operates in a strictly isolated partition. Resumes uploaded to <strong>Deloitte</strong> are never queryable or accessible by <strong>JPMorgan Chase</strong>, <strong>Google</strong>, or any other tenant.
-            </p>
-            <div className="space-y-1.5 pt-2 text-xs text-slate-300">
-              <div className="flex items-center gap-2">
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Bearer token session validation on every candidate & job API endpoint</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Automatic multi-tenant filtering on backend database queries</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span>File size limit (25 MB) and sanitization for PDF, DOCX, TXT, ZIP uploads</span>
-              </div>
-            </div>
-          </div>
-
-          {/* AI / NLP Engine Configuration */}
-          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-indigo-400" />
-              Semantic Matching Engine
-            </h3>
-            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-2">
-              <div className="flex justify-between">
-                <span className="text-slate-400">Primary AI Model:</span>
-                <span className="font-mono text-emerald-400 font-semibold">gemini-2.5-flash (@google/genai)</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Fallback NLP Engine:</span>
-                <span className="font-mono text-indigo-400 font-semibold">Semantic Regex & TF-IDF Tokenizer</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Classification Thresholds:</span>
-                <span className="text-slate-200">Shortlist &ge; 75% | Review 50-74% | Reject &lt; 50%</span>
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <button
-                onClick={handleReset}
-                disabled={resetting}
-                className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-rose-950/40 hover:text-rose-400 border border-slate-700 hover:border-rose-800 text-slate-300 text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${resetting ? 'animate-spin text-rose-400' : ''}`} />
-                <span>Reset Application to Seed State</span>
-              </button>
-            </div>
-          </div>
-
-        </div>
-
-      </div>
-
-      {/* Admin: Provision New Company Account */}
-      <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-        <h3 className="text-base font-bold text-white flex items-center gap-2">
+      {/* Add New Company Form */}
+      <div className={`p-6 rounded-2xl border space-y-4 ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'}`}>
+        <h3 className={`text-base font-bold flex items-center gap-2 ${isLight ? 'text-slate-900' : 'text-white'}`}>
           <Plus className="w-5 h-5 text-indigo-400" />
-          Provision New Company Account (Admin)
+          Add New Company
         </h3>
         <p className="text-xs text-slate-400">
-          Create an independent company tenant with its own dedicated recruiter login, custom job profiles, and candidate pool.
+          Create a company workspace so you can define its departments, job roles, and required skills for resume shortlisting.
         </p>
 
         <form onSubmit={handleCreateCompany} className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1">
@@ -279,8 +129,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshData }) => 
               required
               value={newCompanyName}
               onChange={e => setNewCompanyName(e.target.value)}
-              placeholder="e.g. Cisco Systems"
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-indigo-500"
+              placeholder="e.g. Acme Corp"
+              className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-hidden focus:border-indigo-500 ${
+                isLight ? 'bg-slate-50 border-slate-200 text-slate-900' : 'bg-slate-950 border-slate-700 text-white placeholder-slate-500'
+              }`}
             />
           </div>
 
@@ -290,34 +142,190 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshData }) => 
               type="text"
               value={newCompanyIndustry}
               onChange={e => setNewCompanyIndustry(e.target.value)}
-              placeholder="e.g. Telecommunications"
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-indigo-500"
+              placeholder="e.g. FinTech / SaaS"
+              className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-hidden focus:border-indigo-500 ${
+                isLight ? 'bg-slate-50 border-slate-200 text-slate-900' : 'bg-slate-950 border-slate-700 text-white placeholder-slate-500'
+              }`}
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-400 mb-1">Recruiter Email</label>
+            <label className="block text-[11px] font-semibold text-slate-400 mb-1">Location</label>
             <input
-              type="email"
-              value={newCompanyEmail}
-              onChange={e => setNewCompanyEmail(e.target.value)}
-              placeholder="e.g. recruiter@cisco.com"
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-indigo-500"
+              type="text"
+              value={newCompanyLocation}
+              onChange={e => setNewCompanyLocation(e.target.value)}
+              placeholder="e.g. Remote / New York"
+              className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-hidden focus:border-indigo-500 ${
+                isLight ? 'bg-slate-50 border-slate-200 text-slate-900' : 'bg-slate-950 border-slate-700 text-white placeholder-slate-500'
+              }`}
             />
           </div>
 
-          <div className="flex items-end">
+          <div className="flex items-end gap-2">
+            <div className="flex items-center gap-1 pb-1.5">
+              {COMPANY_COLORS.slice(0, 4).map(color => (
+                <button
+                  key={color}
+                  type="button"
+                  onClick={() => setNewCompanyColor(color)}
+                  className={`w-5 h-5 rounded-full border-2 cursor-pointer ${
+                    newCompanyColor === color ? 'border-white scale-110' : 'border-transparent opacity-70'
+                  }`}
+                  style={{ backgroundColor: color }}
+                  title="Pick badge color"
+                />
+              ))}
+            </div>
             <button
               type="submit"
               disabled={creating}
-              className="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md shadow-indigo-600/30 transition cursor-pointer"
+              className="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md shadow-indigo-600/30 transition cursor-pointer"
             >
-              {creating ? 'Creating...' : 'Provision Company'}
+              {creating ? 'Adding...' : 'Add Company'}
             </button>
           </div>
         </form>
       </div>
 
+      {/* Configured Companies & AI Engine Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+        {/* Company List */}
+        <div className={`p-6 rounded-2xl border space-y-4 ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'}`}>
+          <div className="flex items-center justify-between">
+            <h3 className={`text-base font-bold flex items-center gap-2 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              <Building2 className="w-5 h-5 text-indigo-400" />
+              Companies ({companies.length})
+            </h3>
+            <span className="text-xs text-slate-500">Click Select to switch workspace</span>
+          </div>
+
+          <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+            {companies.map(c => {
+              const isActive = c.id === activeCompanyId;
+              return (
+                <div
+                  key={c.id}
+                  className={`p-3.5 rounded-xl border transition flex items-center justify-between ${
+                    isActive
+                      ? isLight
+                        ? 'bg-indigo-50 border-indigo-300'
+                        : 'bg-indigo-950/30 border-indigo-700/80'
+                      : isLight
+                      ? 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                      : 'bg-slate-950 border-slate-800/80 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="w-9 h-9 rounded-lg flex items-center justify-center font-bold text-white text-xs shadow-xs"
+                      style={{ backgroundColor: c.color }}
+                    >
+                      {c.logo}
+                    </div>
+                    <div>
+                      <div className={`font-bold text-xs ${isLight ? 'text-slate-900' : 'text-white'}`}>{c.name}</div>
+                      <div className="text-[11px] text-slate-400">{c.industry} • {c.location}</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {isActive ? (
+                      <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                        Active
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => switchCompany(c.id)}
+                        className={`px-3 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+                          isLight ? 'bg-slate-200 hover:bg-slate-300 text-slate-800' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                        }`}
+                      >
+                        Select
+                      </button>
+                    )}
+
+                    {companies.length > 1 && (
+                      <button
+                        onClick={() => handleDeleteCompany(c.id, c.name)}
+                        className="p-1.5 rounded-md text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
+                        title={`Delete ${c.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* AI & Domain Recognition */}
+        <div className="space-y-6">
+          <div className={`p-6 rounded-2xl border space-y-3 ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'}`}>
+            <h3 className={`text-sm font-bold flex items-center gap-2 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              <ShieldCheck className="w-5 h-5 text-emerald-400" />
+              Department-Aware Screening Engine
+            </h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              ScFyn evaluates resumes strictly from the recruiter's perspective. Each role is scoped to a company and department (e.g., Human Resources, Software Engineering, Data & Analytics, Finance, Marketing, Product & Operations).
+            </p>
+            <div className={`space-y-1.5 pt-2 text-xs ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
+              <div className="flex items-center gap-2">
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>Automatic career-domain detection & mismatch rejection</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>Multi-department skill alias & synonym matching</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>Resume-only ingestion (PDF, DOCX, TXT, ZIP up to 25 MB)</span>
+              </div>
+            </div>
+          </div>
+
+          <div className={`p-6 rounded-2xl border space-y-3 ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'}`}>
+            <h3 className={`text-sm font-bold flex items-center gap-2 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              <Sparkles className="w-5 h-5 text-indigo-400" />
+              AI Evaluation Pipeline
+            </h3>
+            <div className={`p-3 rounded-xl border text-xs space-y-2 ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-950 border-slate-800'}`}>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Primary AI Model:</span>
+                <span className="font-mono text-emerald-500 font-semibold">gemini-2.5-flash</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Fallback Engine:</span>
+                <span className="font-mono text-indigo-400 font-semibold">Department NLP & Taxonomy</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Thresholds:</span>
+                <span className={isLight ? 'text-slate-800' : 'text-slate-200'}>Shortlist ≥ 75% | Review 50–74%</span>
+              </div>
+            </div>
+
+            <div className="pt-2">
+              <button
+                onClick={handleReset}
+                disabled={resetting}
+                className={`w-full py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer ${
+                  isLight
+                    ? 'bg-slate-100 hover:bg-rose-50 hover:text-rose-600 border-slate-200 hover:border-rose-200 text-slate-700'
+                    : 'bg-slate-800 hover:bg-rose-950/40 hover:text-rose-400 border-slate-700 hover:border-rose-800 text-slate-300'
+                }`}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${resetting ? 'animate-spin text-rose-400' : ''}`} />
+                <span>Reset Workspace & Clear Resumes</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </div>
     </div>
   );
 };

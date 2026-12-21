@@ -1,23 +1,21 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
-import { JobProfile, Candidate } from '../types/index.ts';
+import type { JobProfile, Candidate } from '../types/index.ts';
 import { api } from '../services/api.ts';
-import { 
-  UploadCloud, 
-  FileText, 
-  CheckCircle2, 
-  AlertTriangle, 
-  XCircle, 
-  Sparkles, 
-  Briefcase, 
-  FileCheck, 
-  ArrowRight, 
-  Layers, 
+import {
+  UploadCloud,
+  FileText,
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+  Sparkles,
   FolderArchive,
   RefreshCw,
   Eye,
-  Check
+  Check,
+  ShieldCheck,
+  Building2
 } from 'lucide-react';
 
 interface UploadViewProps {
@@ -28,27 +26,32 @@ interface UploadViewProps {
   onToast?: (message: string, type?: 'success' | 'error' | 'warning') => void;
 }
 
-export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, onViewCandidate, initialJobId, onToast }) => {
-  const { user, company, companies, activeCompanyId, switchCompany } = useAuth();
+export const UploadView: React.FC<UploadViewProps> = ({
+  jobs,
+  onUploadComplete,
+  onViewCandidate,
+  initialJobId,
+  onToast
+}) => {
+  const { company, companies, activeCompanyId, switchCompany } = useAuth();
   const { theme } = useTheme();
   const isLight = theme === 'light';
-  
-  // Selected Job - use initialJobId if provided, otherwise default to first job
+
   const [selectedJobId, setSelectedJobId] = useState<string>(initialJobId || jobs[0]?.id || '');
   const activeJob = jobs.find(j => j.id === selectedJobId) || jobs[0];
 
   useEffect(() => {
-    if (initialJobId) {
+    if (initialJobId && jobs.some(j => j.id === initialJobId)) {
       setSelectedJobId(initialJobId);
+    } else if (jobs.length > 0 && !jobs.some(j => j.id === selectedJobId)) {
+      setSelectedJobId(jobs[0].id);
     }
-  }, [initialJobId]);
+  }, [initialJobId, jobs, selectedJobId]);
 
-  // Files
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Status & Progress
   const [uploading, setUploading] = useState(false);
   const [uploadStage, setUploadStage] = useState<string>('');
   const [recentBatch, setRecentBatch] = useState<Candidate[]>([]);
@@ -63,24 +66,33 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
     setIsDragging(false);
   };
 
+  const filterValidResumes = (fileList: FileList) => {
+    return Array.from(fileList).filter(f => {
+      const ext = f.name.split('.').pop()?.toLowerCase();
+      return ['pdf', 'docx', 'txt', 'zip'].includes(ext || '');
+    });
+  };
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      const newFiles = Array.from(e.dataTransfer.files).filter(f => {
-        const ext = f.name.split('.').pop()?.toLowerCase();
-        return ['pdf', 'docx', 'txt', 'zip'].includes(ext || '');
-      });
+      const newFiles = filterValidResumes(e.dataTransfer.files);
+      if (newFiles.length === 0) {
+        onToast?.('Only PDF, DOCX, TXT, or ZIP resume files are accepted.', 'warning');
+        return;
+      }
       setSelectedFiles(prev => [...prev, ...newFiles]);
     }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      const newFiles = Array.from(e.target.files).filter(f => {
-        const ext = f.name.split('.').pop()?.toLowerCase();
-        return ['pdf', 'docx', 'txt', 'zip'].includes(ext || '');
-      });
+      const newFiles = filterValidResumes(e.target.files);
+      if (newFiles.length === 0) {
+        onToast?.('Only PDF, DOCX, TXT, or ZIP resume files are accepted.', 'warning');
+        return;
+      }
       setSelectedFiles(prev => [...prev, ...newFiles]);
     }
   };
@@ -94,25 +106,24 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
 
     setUploading(true);
     setErrorMsg(null);
-    setUploadStage('Reading resumes & extracting document text...');
+    setUploadStage('Extracting text from uploaded resumes...');
 
     try {
       const formData = new FormData();
       formData.append('jobId', activeJob.id);
-      formData.append('companyId', activeJob.companyId);
 
       selectedFiles.forEach(file => {
         formData.append('resumes', file);
       });
 
-      setUploadStage('Performing AI / NLP semantic match against job requirements...');
+      setUploadStage(`Evaluating domain fit & skills for ${activeJob.department} — ${activeJob.title}...`);
       const res = await api.uploadResumes(formData);
 
-      setUploadStage('Finalizing explainable candidate rankings...');
+      setUploadStage('Finalizing explainable shortlisting rankings...');
       setRecentBatch(res.candidates);
       setSelectedFiles([]);
       onUploadComplete();
-      onToast?.(`${res.candidates.length} resumes analyzed successfully`, 'success');
+      onToast?.(`${res.candidates.length} resume(s) evaluated successfully`, 'success');
     } catch (err: any) {
       console.error('Upload error:', err);
       const uploadErr = err.message || 'Failed to upload and analyze resumes.';
@@ -124,111 +135,115 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
     }
   };
 
-  const handleLoadSampleBatch = async () => {
-    if (!activeJob) return;
-
-    setUploading(true);
-    setErrorMsg(null);
-    setUploadStage('Loading 6 benchmark applicant profiles (Senior, mid-level, junior, and mismatched candidate profiles)...');
-
-    try {
-      const res = await api.loadSampleResumes(activeJob.id);
-      setRecentBatch(res.candidates);
-      onUploadComplete();
-      onToast?.(`${res.candidates.length} sample profiles evaluated`, 'success');
-    } catch (err: any) {
-      console.error('Sample loading error:', err);
-      setErrorMsg(err.message || 'Failed to analyze sample resumes.');
-      onToast?.(err.message || 'Failed to analyze sample resumes.', 'error');
-    } finally {
-      setUploading(false);
-      setUploadStage('');
-    }
-  };
-
   return (
     <div className="space-y-6">
-      
+
       {/* Top Header */}
       <div>
         <h1 className={`text-2xl font-bold tracking-tight flex items-center gap-2.5 ${isLight ? 'text-slate-900' : 'text-white'}`}>
           <UploadCloud className="w-7 h-7 text-indigo-400" />
-          Resume Upload & Automated Shortlisting
+          Resume Ingestion & AI Shortlisting
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Upload individual or batch candidate resumes (PDF, DOCX, TXT, or ZIP). The system automatically evaluates candidates against your company's job requirements.
+          Upload candidate resumes (PDF, DOCX, TXT, or ZIP). The AI evaluates each resume strictly against the selected company, department, and role skills.
         </p>
       </div>
 
-      {/* Target Job Configuration Selection */}
-      <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Company & Department Job Selector */}
+      <div className={`p-5 rounded-2xl border space-y-4 ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'}`}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-              Select Company & Target Job Role
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+              1. Target Company
             </label>
-            <p className="text-xs text-slate-500">
-              Evaluations strictly compare candidate profiles to this specific job configuration.
-            </p>
+            <div className="relative">
+              <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
+              <select
+                value={activeCompanyId}
+                onChange={e => switchCompany(e.target.value)}
+                className={`w-full border rounded-xl pl-10 pr-4 py-2.5 text-sm font-semibold focus:outline-hidden focus:border-indigo-500 ${
+                  isLight ? 'bg-slate-50 border-slate-200 text-slate-900' : 'bg-slate-800 border-slate-700 text-white'
+                }`}
+              >
+                {companies.map(c => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.industry})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+              2. Department & Job Role
+            </label>
             <select
-              value={selectedJobId}
+              value={activeJob?.id || ''}
               onChange={e => setSelectedJobId(e.target.value)}
-              className="bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-sm font-semibold text-white focus:outline-hidden focus:border-indigo-500"
+              disabled={jobs.length === 0}
+              className={`w-full border rounded-xl px-4 py-2.5 text-sm font-semibold focus:outline-hidden focus:border-indigo-500 ${
+                isLight ? 'bg-slate-50 border-slate-200 text-slate-900' : 'bg-slate-800 border-slate-700 text-white'
+              }`}
             >
-              {jobs.map(j => (
-                <option key={j.id} value={j.id}>
-                  {j.title} ({j.department})
-                </option>
-              ))}
+              {jobs.length === 0 ? (
+                <option value="">No department jobs configured for {company?.name}</option>
+              ) : (
+                jobs.map(j => (
+                  <option key={j.id} value={j.id}>
+                    [{j.department}] {j.title}
+                  </option>
+                ))
+              )}
             </select>
           </div>
         </div>
 
         {/* Selected Job Requirement Preview Banner */}
         {activeJob && (
-          <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-3">
+          <div className={`p-4 rounded-xl border space-y-3 ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-950/70 border-slate-800/80'}`}>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-white text-sm">{activeJob.title}</span>
-              <div className="flex items-center gap-3 text-slate-400">
-                <span>Experience: <strong className="text-slate-200">{activeJob.requiredExperience}</strong></span>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-400 border border-indigo-500/20 font-semibold">
+                  {activeJob.department}
+                </span>
+                <span className={`font-bold text-sm ${isLight ? 'text-slate-900' : 'text-white'}`}>{activeJob.title}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-slate-400">
+                <span>Experience: <strong className={isLight ? 'text-slate-800' : 'text-slate-200'}>{activeJob.requiredExperience}</strong></span>
                 <span>•</span>
-                <span>Education: <strong className="text-slate-200">{activeJob.education}</strong></span>
-                <span>•</span>
-                <span>Location: <strong className="text-slate-200">{activeJob.location}</strong></span>
+                <span>Education: <strong className={isLight ? 'text-slate-800' : 'text-slate-200'}>{activeJob.education}</strong></span>
               </div>
             </div>
 
             <div className="flex flex-wrap gap-4 text-xs pt-1">
-              {/* Required Skills */}
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-slate-400 font-medium">Required Core Skills:</span>
+                <span className="text-slate-400 font-medium">Required Skills:</span>
                 {activeJob.requiredSkills.map((s, idx) => (
-                  <span key={idx} className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium">
+                  <span key={idx} className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 font-medium">
                     {s}
                   </span>
                 ))}
               </div>
 
-              {/* Preferred Skills */}
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-slate-400 font-medium">Preferred Skills:</span>
-                {activeJob.preferredSkills.map((s, idx) => (
-                  <span key={idx} className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-medium">
-                    {s}
-                  </span>
-                ))}
-              </div>
+              {activeJob.preferredSkills.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-slate-400 font-medium">Preferred Skills:</span>
+                  {activeJob.preferredSkills.map((s, idx) => (
+                    <span key={idx} className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-medium">
+                      {s}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
       </div>
 
-      {/* Main Upload Area & 1-Click Sample Testing */}
+      {/* Main Upload Area & Scoring Rubric */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
+
         {/* Drag & Drop Box (2 cols) */}
         <div className="lg:col-span-2 space-y-4">
           <div
@@ -239,6 +254,8 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
             className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition flex flex-col items-center justify-center min-h-[260px] ${
               isDragging
                 ? 'border-indigo-500 bg-indigo-500/10'
+                : isLight
+                ? 'border-slate-300 bg-white hover:border-indigo-400'
                 : 'border-slate-700 bg-slate-900/50 hover:bg-slate-900 hover:border-slate-600'
             }`}
           >
@@ -255,26 +272,26 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
               <UploadCloud className="w-8 h-8" />
             </div>
 
-            <h3 className="text-base font-bold text-white">
-              Drag & Drop Resumes here, or <span className="text-indigo-400 underline">browse files</span>
+            <h3 className={`text-base font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              Drop Resumes here, or <span className="text-indigo-500 underline">browse files</span>
             </h3>
             <p className="text-xs text-slate-400 max-w-sm mt-1">
-              Supports <strong className="text-slate-200">PDF, DOCX, TXT, and ZIP</strong> archives containing multiple resumes.
+              Accepts resumes only: <strong className={isLight ? 'text-slate-700' : 'text-slate-200'}>PDF, DOCX, TXT, and ZIP</strong> batches (up to 20 files).
             </p>
 
             <div className="flex items-center gap-2 mt-4 text-[11px] text-slate-500">
-              <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300">PDF</span>
-              <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300">DOCX</span>
-              <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300">TXT</span>
-              <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300">ZIP (Batch Archive)</span>
+              <span className={`px-2 py-0.5 rounded ${isLight ? 'bg-slate-100 text-slate-700' : 'bg-slate-800 text-slate-300'}`}>PDF</span>
+              <span className={`px-2 py-0.5 rounded ${isLight ? 'bg-slate-100 text-slate-700' : 'bg-slate-800 text-slate-300'}`}>DOCX</span>
+              <span className={`px-2 py-0.5 rounded ${isLight ? 'bg-slate-100 text-slate-700' : 'bg-slate-800 text-slate-300'}`}>TXT</span>
+              <span className={`px-2 py-0.5 rounded ${isLight ? 'bg-slate-100 text-slate-700' : 'bg-slate-800 text-slate-300'}`}>ZIP Batch</span>
             </div>
           </div>
 
           {/* Selected Files Queue */}
           {selectedFiles.length > 0 && (
-            <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+            <div className={`p-4 rounded-xl border space-y-3 ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'}`}>
               <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
-                <span>Selected Files Queue ({selectedFiles.length})</span>
+                <span>Selected Resumes ({selectedFiles.length})</span>
                 <button
                   onClick={() => setSelectedFiles([])}
                   className="text-rose-400 hover:text-rose-300 normal-case font-normal text-xs cursor-pointer"
@@ -285,8 +302,8 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
 
               <div className="max-h-48 overflow-y-auto space-y-2">
                 {selectedFiles.map((file, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-2 rounded-lg bg-slate-950 border border-slate-800 text-xs">
-                    <div className="flex items-center gap-2 text-slate-200 truncate max-w-md">
+                  <div key={idx} className={`flex items-center justify-between p-2 rounded-lg border text-xs ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-950 border-slate-800'}`}>
+                    <div className={`flex items-center gap-2 truncate max-w-md ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
                       {file.name.endsWith('.zip') ? (
                         <FolderArchive className="w-4 h-4 text-amber-400 shrink-0" />
                       ) : (
@@ -297,7 +314,7 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
                     </div>
                     <button
                       onClick={(e) => { e.stopPropagation(); removeFile(idx); }}
-                      className="text-slate-500 hover:text-rose-400 p-1"
+                      className="text-slate-500 hover:text-rose-400 p-1 cursor-pointer"
                     >
                       <XCircle className="w-4 h-4" />
                     </button>
@@ -307,7 +324,7 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
 
               <button
                 onClick={handleUploadSubmit}
-                disabled={uploading}
+                disabled={uploading || !activeJob}
                 className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-900/50 text-white font-bold text-sm shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 {uploading ? (
@@ -318,7 +335,7 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
                 ) : (
                   <>
                     <Sparkles className="w-4 h-4" />
-                    <span>Analyze & Rank {selectedFiles.length} Resumes</span>
+                    <span>Shortlist & Rank {selectedFiles.length} Resume{selectedFiles.length > 1 ? 's' : ''}</span>
                   </>
                 )}
               </button>
@@ -331,7 +348,7 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
               <RefreshCw className="w-5 h-5 text-indigo-400 animate-spin shrink-0" />
               <div>
                 <div className="text-xs font-bold text-indigo-300 uppercase tracking-wider">
-                  AI Evaluation Engine in Progress
+                  AI Shortlisting Engine Running
                 </div>
                 <div className="text-xs text-slate-300 mt-0.5">{uploadStage}</div>
               </div>
@@ -346,67 +363,77 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
           )}
         </div>
 
-        {/* 1-Click Instant Evaluation Showcase (1 col) */}
-        <div className="p-6 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/40 border border-slate-800 flex flex-col justify-between space-y-4">
-          <div>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/30 mb-3">
-              <Sparkles className="w-3.5 h-3.5" /> Instant Demonstration
+        {/* Department-Aware AI Rubric Card (1 col) */}
+        <div className={`p-6 rounded-2xl border flex flex-col justify-between space-y-4 ${
+          isLight
+            ? 'bg-gradient-to-br from-white to-indigo-50/50 border-slate-200'
+            : 'bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/40 border-slate-800'
+        }`}>
+          <div className="space-y-3">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/30">
+              <ShieldCheck className="w-3.5 h-3.5" /> Department-Aware AI
             </div>
-            
-            <h3 className="text-lg font-bold text-white">
-              Test with 6 Benchmark Profiles
+
+            <h3 className={`text-lg font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              How Shortlisting Works
             </h3>
-            <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-              Don't have resumes on hand? Click below to immediately load and evaluate 6 benchmark candidate profiles against <strong className="text-slate-200">{activeJob?.title}</strong>:
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Every resume is checked for <strong className={isLight ? 'text-slate-800' : 'text-slate-200'}>department alignment</strong> first—an HR resume will be flagged and rejected if evaluated for a Software Developer role, and vice versa.
             </p>
 
-            <div className="mt-4 space-y-2 text-xs">
-              <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <span className="font-semibold text-slate-200">Applicant Profile #101</span>
-                <span className="text-[11px] text-emerald-400 font-semibold">Shortlist (88%)</span>
+            <div className="space-y-2 pt-2 text-xs">
+              <div className={`p-2.5 rounded-lg border flex items-center justify-between ${isLight ? 'bg-white border-slate-200' : 'bg-slate-950/70 border-slate-800'}`}>
+                <span className={isLight ? 'text-slate-700 font-medium' : 'text-slate-300 font-medium'}>Required Core Skills</span>
+                <span className="font-bold text-indigo-400">45%</span>
               </div>
-              <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <span className="font-semibold text-slate-200">Applicant Profile #102</span>
-                <span className="text-[11px] text-emerald-400 font-semibold">Top Shortlist (95%)</span>
+              <div className={`p-2.5 rounded-lg border flex items-center justify-between ${isLight ? 'bg-white border-slate-200' : 'bg-slate-950/70 border-slate-800'}`}>
+                <span className={isLight ? 'text-slate-700 font-medium' : 'text-slate-300 font-medium'}>Preferred Bonus Skills</span>
+                <span className="font-bold text-indigo-400">15%</span>
               </div>
-              <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <span className="font-semibold text-slate-200">Applicant Profile #103</span>
-                <span className="text-[11px] text-amber-400 font-semibold">Review (64%)</span>
+              <div className={`p-2.5 rounded-lg border flex items-center justify-between ${isLight ? 'bg-white border-slate-200' : 'bg-slate-950/70 border-slate-800'}`}>
+                <span className={isLight ? 'text-slate-700 font-medium' : 'text-slate-300 font-medium'}>Relevant Experience</span>
+                <span className="font-bold text-indigo-400">15%</span>
               </div>
-              <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <span className="font-semibold text-slate-200">Applicant Profile #105</span>
-                <span className="text-[11px] text-emerald-400 font-semibold">Shortlist (84%)</span>
+              <div className={`p-2.5 rounded-lg border flex items-center justify-between ${isLight ? 'bg-white border-slate-200' : 'bg-slate-950/70 border-slate-800'}`}>
+                <span className={isLight ? 'text-slate-700 font-medium' : 'text-slate-300 font-medium'}>Education & Credentials</span>
+                <span className="font-bold text-indigo-400">15%</span>
               </div>
-              <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <span className="font-semibold text-slate-200">Applicant Profiles #104 & #106</span>
-                <span className="text-[11px] text-rose-400 font-semibold">Rejected (Gaps)</span>
+              <div className={`p-2.5 rounded-lg border flex items-center justify-between ${isLight ? 'bg-white border-slate-200' : 'bg-slate-950/70 border-slate-800'}`}>
+                <span className={isLight ? 'text-slate-700 font-medium' : 'text-slate-300 font-medium'}>Projects & Deliverables</span>
+                <span className="font-bold text-indigo-400">10%</span>
               </div>
             </div>
           </div>
 
-          <button
-            onClick={handleLoadSampleBatch}
-            disabled={uploading}
-            className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-950 text-white font-bold text-xs uppercase tracking-wider shadow-lg shadow-emerald-600/20 transition cursor-pointer flex items-center justify-center gap-2"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>Load & Evaluate Sample Resumes</span>
-          </button>
+          <div className="pt-2 border-t border-slate-800/40 text-[11px] text-slate-400 space-y-1">
+            <div className="flex justify-between">
+              <span className="text-emerald-400 font-semibold">Shortlisted</span>
+              <span>≥ 75% & Domain Match</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-amber-400 font-semibold">Under Review</span>
+              <span>50% – 74%</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-rose-400 font-semibold">Rejected</span>
+              <span>&lt; 50% or Domain Mismatch</span>
+            </div>
+          </div>
         </div>
 
       </div>
 
       {/* Immediate Evaluation Results Feed */}
       {recentBatch.length > 0 && (
-        <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 animate-in fade-in duration-200">
+        <div className={`p-6 rounded-2xl border space-y-4 animate-in fade-in duration-200 ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'}`}>
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+              <h3 className={`text-lg font-bold flex items-center gap-2 ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                Evaluation Complete: {recentBatch.length} Candidates Analyzed
+                Evaluation Complete: {recentBatch.length} Resume{recentBatch.length > 1 ? 's' : ''} Ranked
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                Every candidate has been ranked with explainable match scores and verified skill gaps.
+                Every candidate has been ranked with explainable match scores, detected domain, and skill gaps.
               </p>
             </div>
           </div>
@@ -415,13 +442,18 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
             {recentBatch.map(candidate => (
               <div
                 key={candidate.id}
-                className="p-4 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 transition flex flex-col justify-between space-y-3"
+                className={`p-4 rounded-xl border transition flex flex-col justify-between space-y-3 ${
+                  isLight ? 'bg-slate-50 border-slate-200 hover:border-slate-300' : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                }`}
               >
                 <div>
                   <div className="flex items-start justify-between">
                     <div>
-                      <h4 className="font-bold text-white text-base">{candidate.name}</h4>
+                      <h4 className={`font-bold text-base ${isLight ? 'text-slate-900' : 'text-white'}`}>{candidate.name}</h4>
                       <p className="text-xs text-slate-400">{candidate.email}</p>
+                      {candidate.detectedDomain && (
+                        <p className="text-[11px] text-indigo-400 mt-0.5">Detected: {candidate.detectedDomain}</p>
+                      )}
                     </div>
 
                     <div className={`px-2.5 py-1 rounded-lg font-black text-sm border ${
@@ -435,7 +467,6 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
                     </div>
                   </div>
 
-                  {/* Status Badge */}
                   <div className="mt-2">
                     <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                       candidate.status === 'Shortlisted'
@@ -451,26 +482,27 @@ export const UploadView: React.FC<UploadViewProps> = ({ jobs, onUploadComplete, 
                     </span>
                   </div>
 
-                  {/* Explainable highlight reason */}
-                  <div className="mt-3 text-xs text-slate-300 space-y-1">
+                  <div className="mt-3 text-xs space-y-1">
                     {candidate.reasons.slice(0, 2).map((r, i) => (
-                      <div key={i} className="flex items-start gap-1.5 text-emerald-300/90 text-[11px]">
-                        <Check className="w-3 h-3 text-emerald-400 shrink-0 mt-0.5" />
+                      <div key={i} className="flex items-start gap-1.5 text-emerald-400 text-[11px]">
+                        <Check className="w-3 h-3 shrink-0 mt-0.5" />
                         <span className="truncate">{r}</span>
                       </div>
                     ))}
-                    {candidate.missingRequiredSkills.length > 0 && (
-                      <div className="flex items-start gap-1.5 text-rose-300/90 text-[11px]">
-                        <XCircle className="w-3 h-3 text-rose-400 shrink-0 mt-0.5" />
-                        <span className="truncate">Missing: {candidate.missingRequiredSkills.slice(0, 3).join(', ')}</span>
+                    {candidate.rejectionOrReviewReasons.slice(0, 1).map((r, i) => (
+                      <div key={i} className="flex items-start gap-1.5 text-rose-400 text-[11px]">
+                        <XCircle className="w-3 h-3 shrink-0 mt-0.5" />
+                        <span className="truncate">{r}</span>
                       </div>
-                    )}
+                    ))}
                   </div>
                 </div>
 
                 <button
                   onClick={() => onViewCandidate(candidate)}
-                  className="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  className={`w-full py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    isLight ? 'bg-slate-200 hover:bg-slate-300 text-slate-800' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                  }`}
                 >
                   <Eye className="w-3.5 h-3.5" />
                   <span>View Detailed Evaluation</span>
