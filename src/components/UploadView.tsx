@@ -15,7 +15,8 @@ import {
   Eye,
   Check,
   ShieldCheck,
-  Building2
+  Building2,
+  Bot
 } from 'lucide-react';
 
 interface UploadViewProps {
@@ -363,7 +364,7 @@ export const UploadView: React.FC<UploadViewProps> = ({
           )}
         </div>
 
-        {/* Department-Aware AI Rubric Card (1 col) */}
+        {/* 3-Agent Pipeline Architecture Card (1 col) */}
         <div className={`p-6 rounded-2xl border flex flex-col justify-between space-y-4 ${
           isLight
             ? 'bg-gradient-to-br from-white to-indigo-50/50 border-slate-200'
@@ -371,36 +372,28 @@ export const UploadView: React.FC<UploadViewProps> = ({
         }`}>
           <div className="space-y-3">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/30">
-              <ShieldCheck className="w-3.5 h-3.5" /> Department-Aware AI
+              <Bot className="w-3.5 h-3.5" /> 3-Agent Shortlisting Pipeline
             </div>
 
             <h3 className={`text-lg font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
-              How Shortlisting Works
+              Specialized AI Agents
             </h3>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Every resume is checked for <strong className={isLight ? 'text-slate-800' : 'text-slate-200'}>department alignment</strong> first—an HR resume will be flagged and rejected if evaluated for a Software Developer role, and vice versa.
+              Every uploaded resume passes through three specialized agents before a final shortlisting decision is made:
             </p>
 
-            <div className="space-y-2 pt-2 text-xs">
-              <div className={`p-2.5 rounded-lg border flex items-center justify-between ${isLight ? 'bg-white border-slate-200' : 'bg-slate-950/70 border-slate-800'}`}>
-                <span className={isLight ? 'text-slate-700 font-medium' : 'text-slate-300 font-medium'}>Required Core Skills</span>
-                <span className="font-bold text-indigo-400">45%</span>
+            <div className="space-y-2.5 pt-1 text-xs">
+              <div className={`p-3 rounded-xl border ${isLight ? 'bg-white border-slate-200' : 'bg-slate-950/70 border-slate-800'}`}>
+                <div className={`font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>1. Document Scanner Agent</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">Scans every word &amp; token, detects sections, and extracts experience &amp; domain.</div>
               </div>
-              <div className={`p-2.5 rounded-lg border flex items-center justify-between ${isLight ? 'bg-white border-slate-200' : 'bg-slate-950/70 border-slate-800'}`}>
-                <span className={isLight ? 'text-slate-700 font-medium' : 'text-slate-300 font-medium'}>Preferred Bonus Skills</span>
-                <span className="font-bold text-indigo-400">15%</span>
+              <div className={`p-3 rounded-xl border ${isLight ? 'bg-white border-slate-200' : 'bg-slate-950/70 border-slate-800'}`}>
+                <div className={`font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>2. Skill &amp; Domain Verifier Agent</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">Verifies department alignment (e.g., HR vs SWE) &amp; matches skill aliases.</div>
               </div>
-              <div className={`p-2.5 rounded-lg border flex items-center justify-between ${isLight ? 'bg-white border-slate-200' : 'bg-slate-950/70 border-slate-800'}`}>
-                <span className={isLight ? 'text-slate-700 font-medium' : 'text-slate-300 font-medium'}>Relevant Experience</span>
-                <span className="font-bold text-indigo-400">15%</span>
-              </div>
-              <div className={`p-2.5 rounded-lg border flex items-center justify-between ${isLight ? 'bg-white border-slate-200' : 'bg-slate-950/70 border-slate-800'}`}>
-                <span className={isLight ? 'text-slate-700 font-medium' : 'text-slate-300 font-medium'}>Education & Credentials</span>
-                <span className="font-bold text-indigo-400">15%</span>
-              </div>
-              <div className={`p-2.5 rounded-lg border flex items-center justify-between ${isLight ? 'bg-white border-slate-200' : 'bg-slate-950/70 border-slate-800'}`}>
-                <span className={isLight ? 'text-slate-700 font-medium' : 'text-slate-300 font-medium'}>Projects & Deliverables</span>
-                <span className="font-bold text-indigo-400">10%</span>
+              <div className={`p-3 rounded-xl border ${isLight ? 'bg-white border-slate-200' : 'bg-slate-950/70 border-slate-800'}`}>
+                <div className={`font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>3. Shortlisting Assessor Agent</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">Aggregates findings, computes weighted score (45/15/15/15/10%), and ranks.</div>
               </div>
             </div>
           </div>
@@ -408,7 +401,7 @@ export const UploadView: React.FC<UploadViewProps> = ({
           <div className="pt-2 border-t border-slate-800/40 text-[11px] text-slate-400 space-y-1">
             <div className="flex justify-between">
               <span className="text-emerald-400 font-semibold">Shortlisted</span>
-              <span>≥ 75% & Domain Match</span>
+              <span>≥ 75% &amp; Domain Match</span>
             </div>
             <div className="flex justify-between">
               <span className="text-amber-400 font-semibold">Under Review</span>
@@ -452,7 +445,10 @@ export const UploadView: React.FC<UploadViewProps> = ({
                       <h4 className={`font-bold text-base ${isLight ? 'text-slate-900' : 'text-white'}`}>{candidate.name}</h4>
                       <p className="text-xs text-slate-400">{candidate.email}</p>
                       {candidate.detectedDomain && (
-                        <p className="text-[11px] text-indigo-400 mt-0.5">Detected: {candidate.detectedDomain}</p>
+                        <p className="text-[11px] text-indigo-400 mt-0.5">
+                          Detected: {candidate.detectedDomain}
+                          {typeof candidate.wordCount === 'number' ? ` • ${candidate.wordCount} words` : ''}
+                        </p>
                       )}
                     </div>
 

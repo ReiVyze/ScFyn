@@ -17,7 +17,11 @@ import {
   Check,
   ChevronRight,
   Sparkles,
-  Trash2
+  Trash2,
+  Bot,
+  ScanText,
+  ShieldCheck,
+  Gauge
 } from 'lucide-react';
 import { api } from '../services/api.ts';
 
@@ -36,7 +40,7 @@ export const CandidateDetailModal: React.FC<CandidateDetailModalProps> = ({
   onDeleteCandidate,
   onToast
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'experience' | 'projects' | 'education' | 'raw'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'agents' | 'experience' | 'projects' | 'education' | 'raw'>('overview');
   const [recruiterNotes, setRecruiterNotes] = useState(candidate?.recruiterNotes || '');
   const [savingStatus, setSavingStatus] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -211,6 +215,17 @@ export const CandidateDetailModal: React.FC<CandidateDetailModalProps> = ({
             Education & Certifications
           </button>
           <button
+            onClick={() => setActiveTab('agents')}
+            className={`py-3 font-medium border-b-2 transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'agents'
+                ? 'border-indigo-500 text-indigo-400'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Bot className="w-3.5 h-3.5" />
+            <span>Agent Pipeline ({candidate.agentPipeline?.length || 3})</span>
+          </button>
+          <button
             onClick={() => setActiveTab('raw')}
             className={`py-3 font-medium border-b-2 transition whitespace-nowrap cursor-pointer ${
               activeTab === 'raw'
@@ -225,6 +240,80 @@ export const CandidateDetailModal: React.FC<CandidateDetailModalProps> = ({
         {/* Modal Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           
+          {/* TAB: MULTI-AGENT PIPELINE TRACE */}
+          {activeTab === 'agents' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-indigo-950/30 border border-indigo-800/50 flex items-center justify-between">
+                <div>
+                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                    <Bot className="w-4 h-4 text-indigo-400" />
+                    3-Agent Resume Shortlisting Pipeline
+                  </h4>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Each specialized agent handled a distinct stage: word-by-word scanning, skill/domain verification, and final scoring.
+                  </p>
+                </div>
+                {typeof candidate.wordCount === 'number' && (
+                  <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-indigo-300">
+                    {candidate.wordCount} words scanned
+                  </span>
+                )}
+              </div>
+
+              {candidate.agentPipeline && candidate.agentPipeline.length > 0 ? (
+                <div className="space-y-3">
+                  {candidate.agentPipeline.map((step, idx) => (
+                    <div
+                      key={step.agentId}
+                      className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 shrink-0">
+                            {step.agentId === 'scanner' && <ScanText className="w-4 h-4" />}
+                            {step.agentId === 'verifier' && <ShieldCheck className="w-4 h-4 text-emerald-400" />}
+                            {step.agentId === 'assessor' && <Gauge className="w-4 h-4 text-amber-400" />}
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-white">
+                              Agent {idx + 1}: {step.agentName}
+                            </div>
+                            <div className="text-[11px] text-slate-400">{step.role}</div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-semibold uppercase">
+                            {step.status}
+                          </span>
+                          <span className="text-[11px] font-mono text-slate-500">{step.durationMs}ms</span>
+                        </div>
+                      </div>
+
+                      <p className="text-xs text-slate-300 leading-relaxed">{step.summary}</p>
+
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {Object.entries(step.metrics).map(([k, v]) => (
+                          <span
+                            key={k}
+                            className="px-2 py-1 rounded-md bg-slate-900 border border-slate-800 text-[11px] text-slate-300"
+                          >
+                            <span className="text-slate-500">{k}:</span>{' '}
+                            <strong className="text-indigo-300">{String(v)}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-6 text-center text-xs text-slate-400 bg-slate-950/60 rounded-xl border border-slate-800">
+                  Agent execution trace not available for this record.
+                </div>
+              )}
+            </div>
+          )}
+
           {/* TAB 1: OVERVIEW & EXPLAINABLE EVALUATION */}
           {activeTab === 'overview' && (
             <div className="space-y-6">

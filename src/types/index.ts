@@ -1,5 +1,15 @@
 export type CandidateStatus = 'Shortlisted' | 'Under Review' | 'Rejected';
 
+export interface AgentExecutionStep {
+  agentId: 'scanner' | 'verifier' | 'assessor';
+  agentName: string;
+  role: string;
+  status: 'completed' | 'fallback';
+  durationMs: number;
+  metrics: Record<string, string | number | boolean>;
+  summary: string;
+}
+
 export interface ScoreBreakdown {
   requiredSkillsScore: number;
   preferredSkillsScore: number;
@@ -77,6 +87,8 @@ export interface Candidate {
   rejectionOrReviewReasons: string[];
   executiveSummary: string;
   recruiterNotes?: string;
+  wordCount?: number;
+  agentPipeline?: AgentExecutionStep[];
 }
 
 export interface JobProfile {
