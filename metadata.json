@@ -1,0 +1,6 @@
+{
+  "name": "Automated Resume Shortlisting System",
+  "description": "Enterprise AI-powered resume shortlisting and talent ranking platform with explainable match scoring, skill gap analysis, and multi-company recruiter dashboards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
